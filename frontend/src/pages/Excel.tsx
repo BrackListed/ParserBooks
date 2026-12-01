@@ -25,6 +25,7 @@ import {
   TableCaption,
 } from "@/components/ui/table"
 import axios from "axios"
+import {v4 as uuidv4} from "uuid"
 
 function FileUploadCard({
   title,
@@ -519,7 +520,7 @@ export function Excel() {
                           const gst = net_ex_gst * 0.10
                           const total_inc_gst = net_ex_gst + gst
                           return(<TableRow>
-                          <TableCell><Input type="date" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 [color-scheme:dark]" value={material.date} onChange={(e) => setMaterials(materials.map((m) => m === material ? { ...m, date: e.target.value } : m))} /></TableCell>
+                          <TableCell><Input type="date" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 scheme-dark" value={material.date} onChange={(e) => setMaterials(materials.map((m) => m === material ? { ...m, date: e.target.value } : m))} /></TableCell>
                           <TableCell><Input className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0" value={material.product_code} onChange={(e) => setMaterials(materials.map((m) => m === material ? { ...m, product_code: e.target.value } : m))} /></TableCell>
                           <TableCell><Input className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0" value={material.supplier} onChange={(e) => setMaterials(materials.map((m) => m === material ? { ...m, supplier: e.target.value } : m))} /></TableCell>
                           <TableCell><Input className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0" value={material.invoice} onChange={(e) => setMaterials(materials.map((m) => m === material ? { ...m, invoice: e.target.value } : m))} /></TableCell>
@@ -579,7 +580,7 @@ export function Excel() {
                       </TableHeader>
                       <TableBody>
                         {labour.slice((labourPage - 1) * 10, labourPage * 10).map((item) => (<TableRow>
-                          <TableCell><Input type="date" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 [color-scheme:dark]" value={item.date} onChange={(e) => setLabour(labour.map((l) => l === item ? { ...l, date: e.target.value } : l))} /></TableCell>
+                          <TableCell><Input type="date" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 scheme-dark" value={item.date} onChange={(e) => setLabour(labour.map((l) => l === item ? { ...l, date: e.target.value } : l))} /></TableCell>
                           <TableCell><Input className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0" value={item.worker} onChange={(e) => setLabour(labour.map((l) => l === item ? { ...l, worker: e.target.value } : l))} /></TableCell>
                           <TableCell><div className="flex items-center">$<Input type="number" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" value={item.rate} onChange={(e) => setLabour(labour.map((l) => l === item ? { ...l, rate: Number(e.target.value) } : l))} /></div></TableCell>
                           <TableCell><Input type="number" className="h-auto border-0 bg-transparent p-0 dark:bg-transparent focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" value={item.hours} onChange={(e) => setLabour(labour.map((l) => l === item ? { ...l, hours: Number(e.target.value) } : l))} /></TableCell>
@@ -831,6 +832,7 @@ export function Excel() {
 
   async function analyzeMaterialsFile(materials: File, isVariation: boolean){
     const formData = new FormData()
+    const id = uuidv4()
     formData.append("materials", materials)
     if (isVariation) {
       formData.append("type", "variation")
@@ -839,7 +841,7 @@ export function Excel() {
     }
     setMaterials([])
     setPage(1)
-    const result = await axios.post("http://localhost:8080/analyze/materials", formData)
+    const result = await axios.post(`http://localhost:8080/analyze/materials/${id}`, formData)
     setMaterials(result.data)
     console.log(result.data)
     setCountdown(60)
