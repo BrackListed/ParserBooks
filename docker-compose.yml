@@ -54,6 +54,8 @@ services:
     volumes:
       - redis_data:/data 
     restart: unless-stopped 
+    networks:
+      - db_net
     
 
  
@@ -67,3 +69,5 @@ networks:
     name: db_net
     driver_opts:
       com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+    
+  

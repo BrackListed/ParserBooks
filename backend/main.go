@@ -27,7 +27,7 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "127.0.0.1:6379"
+const redisAddr = "redis:6379"
 
 func main() {
 	var err error
@@ -1289,6 +1289,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		info, err := client.Enqueue(task)
 		if err != nil {
+			log.Println("Redis: ", redisAddr)
 			log.Fatalf("could not enqueue task: %v", err)
 		}
 		log.Printf("enqueued task: id=%s queue=%s", info.ID, info.Queue)

@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const redisAddr = "127.0.0.1:6379"
+const redisAddr = "redis:6379" //redis is its own separate container, using 127.0.0.1 is the backend where redis is not active
 
 func main() {
 	srv := asynq.NewServer(
