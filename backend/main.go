@@ -27,7 +27,7 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "redis:6379"
+const redisAddr = "127.0.0.1:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
 
 func main() {
 	var err error

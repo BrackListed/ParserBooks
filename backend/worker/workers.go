@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const redisAddr = "redis:6379" //redis is its own separate container, using 127.0.0.1 is the backend where redis is not active
-
+const redisAddr = "localhost:6379" //redis is its own separate container, using localhost is the backend where redis is not active if its run in docker
+// using localhost only for running it thru ubuntu and local machine testing
 func main() {
 	srv := asynq.NewServer(
 		asynq.RedisClientOpt{Addr: redisAddr},
