@@ -43,26 +43,6 @@ func main() {
 		fmt.Fprintln(w, "Hello, World!")
 	})
 	defer db.Close()
-	srv := asynq.NewServer(
-		asynq.RedisClientOpt{Addr: redisAddr},
-		asynq.Config{
-			// Specify how many concurrent workers to use
-			Concurrency: 15,
-			// Optionally specify multiple queues with different priority.
-			Queues: map[string]int{
-				"critical": 6,
-				"default":  3,
-				"low":      1,
-			},
-			// See the godoc for other configuration options
-		},
-	)
-	// mux maps a type to a handler
-	mux := asynq.NewServeMux()
-	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db)) //passes db
-	if err := srv.Run(mux); err != nil {
-		log.Fatalf("could not run server: %v", err)
-	}
 	http.HandleFunc("/add/work-entry", addWorkEntry)
 	http.HandleFunc("/add/maintenance-schedule", addMaintenanceEntry)
 	http.HandleFunc("/add/quotation", addQuotationsEntry)
@@ -96,6 +76,26 @@ func main() {
 	http.HandleFunc("/analyze/labour", analyzeLabour)
 	http.HandleFunc("/clear/file", clearFile)
 	fmt.Println("Server listening on port 8080")
+	srv := asynq.NewServer(
+		asynq.RedisClientOpt{Addr: redisAddr},
+		asynq.Config{
+			// Specify how many concurrent workers to use
+			Concurrency: 15,
+			// Optionally specify multiple queues with different priority.
+			Queues: map[string]int{
+				"critical": 6,
+				"default":  3,
+				"low":      1,
+			},
+			// See the godoc for other configuration options
+		},
+	)
+	// mux maps a type to a handler
+	mux := asynq.NewServeMux()
+	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db)) //passes db
+	if err := srv.Start(mux); err != nil {
+		log.Fatalf("could not run server: %v", err)
+	}
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
