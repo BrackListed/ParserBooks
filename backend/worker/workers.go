@@ -14,6 +14,7 @@ import (
 const redisAddr = "localhost:6379" //redis is its own separate container, using localhost is the backend where redis is not active if its run in docker
 // using localhost only for running it thru ubuntu and local machine testing
 func main() {
+	log.Println("Redis is here")
 	srv := asynq.NewServer(
 		asynq.RedisClientOpt{Addr: redisAddr},
 		asynq.Config{

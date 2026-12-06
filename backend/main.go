@@ -27,7 +27,7 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "127.0.0.1:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
+const redisAddr = "localhost:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
 
 func main() {
 	var err error
@@ -43,6 +43,26 @@ func main() {
 		fmt.Fprintln(w, "Hello, World!")
 	})
 	defer db.Close()
+	srv := asynq.NewServer(
+		asynq.RedisClientOpt{Addr: redisAddr},
+		asynq.Config{
+			// Specify how many concurrent workers to use
+			Concurrency: 15,
+			// Optionally specify multiple queues with different priority.
+			Queues: map[string]int{
+				"critical": 6,
+				"default":  3,
+				"low":      1,
+			},
+			// See the godoc for other configuration options
+		},
+	)
+	// mux maps a type to a handler
+	mux := asynq.NewServeMux()
+	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db)) //passes db
+	if err := srv.Run(mux); err != nil {
+		log.Fatalf("could not run server: %v", err)
+	}
 	http.HandleFunc("/add/work-entry", addWorkEntry)
 	http.HandleFunc("/add/maintenance-schedule", addMaintenanceEntry)
 	http.HandleFunc("/add/quotation", addQuotationsEntry)

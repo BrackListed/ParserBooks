@@ -80,6 +80,7 @@ func NewMaterialsTask(joinedRows string, referenceRows []string, endRows []strin
 
 func HandleMaterialsTask(db *pgxpool.Pool) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
 	return func(ctx context.Context, t *asynq.Task) error {
+		log.Println("Received?")
 		var p geminiPayload
 		if err := godotenv.Load(); err != nil {
 			log.Println("ENV failed to load in Extract Materials: ", err.Error())
