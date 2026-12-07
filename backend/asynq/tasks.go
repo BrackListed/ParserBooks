@@ -81,6 +81,10 @@ func NewMaterialsTask(joinedRows string, referenceRows []string, endRows []strin
 func HandleMaterialsTask(db *pgxpool.Pool) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
 	return func(ctx context.Context, t *asynq.Task) error {
 		var p geminiPayload
+		if err := json.Unmarshal(t.Payload(), &p); err != nil {
+			log.Println("Error unmarshalling payload into the variable p: ", err.Error())
+		}
+		log.Println("Joined Rows: ", p.JoinedRows)
 		if err := godotenv.Load(); err != nil {
 			log.Println("ENV failed to load in Extract Materials: ", err.Error())
 		}
@@ -168,6 +172,7 @@ Spreadsheet Cells:
 			if err != nil {
 				log.Println("Error retrieving items from the db in HandleMaterialsTask: ", err.Error())
 			}
+			log.Println("Rows: ", rows)
 			materials := []MaterialsDatabase{}
 			for rows.Next() {
 				var e MaterialsDatabase
