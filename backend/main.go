@@ -27,7 +27,7 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "localhost:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
+const redisAddr = "redis:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
 
 func main() {
 	var err error
@@ -890,7 +890,7 @@ func uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := godotenv.Load(); err != nil {
-		log.Println("ENV failed to load in Extract Materials: ", err.Error())
+		log.Println("ENV failed to load in uploadFile: ", err.Error())
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -924,7 +924,7 @@ func extractMaterials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := godotenv.Load(); err != nil {
-		log.Println("ENV failed to load in Extract Materials: ", err.Error())
+		log.Println("ENV failed to load in extractMaterials: ", err.Error())
 	}
 	var body struct {
 		Name string `json:"name"`
@@ -1076,7 +1076,7 @@ func analyzeProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := godotenv.Load(); err != nil {
-		log.Println("ENV failed to load in Extract Materials: ", err.Error())
+		log.Println("ENV failed to load in analyzeProjects: ", err.Error())
 	}
 	var apiKey = os.Getenv("GEMINI_API_KEY")
 	project, _, err := r.FormFile("project") //returns the filestream(project), header(metadata/information), and error
@@ -1405,7 +1405,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 	Labour []Labour "json:\"labour\""
 } {
 	if err := godotenv.Load(); err != nil {
-		log.Println("ENV failed to load in Extract Materials: ", err.Error())
+		log.Println("ENV failed to load in processLabour: ", err.Error())
 	}
 	var apiKey = os.Getenv("GEMINI_API_KEY")
 	ctx := context.Background()

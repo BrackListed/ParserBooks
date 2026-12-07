@@ -11,7 +11,6 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 	xlsx "github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
@@ -83,10 +82,6 @@ func HandleMaterialsTask(db *pgxpool.Pool) asynq.HandlerFunc { //need to turn th
 		var p geminiPayload
 		if err := json.Unmarshal(t.Payload(), &p); err != nil {
 			log.Println("Error unmarshalling payload into the variable p: ", err.Error())
-		}
-		log.Println("Joined Rows: ", p.JoinedRows)
-		if err := godotenv.Load(); err != nil {
-			log.Println("ENV failed to load in Extract Materials: ", err.Error())
 		}
 		var apiKey = os.Getenv("GEMINI_API_KEY")
 		ctx = context.Background()
@@ -166,6 +161,7 @@ Spreadsheet Cells:
 			net_price := ex_gst * float64(value.Quantity)
 			gst := net_price * 0.10
 			total := net_price + gst
+			log.Println(value)
 			rows, err := db.Query(ctx, `INSERT INTO materials(user_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 
 		RETURNING supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id`,
 				"ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", value.Supplier, value.Invoice, value.ProductCode, value.Quantity, value.Description, ex_gst, net_price, gst, total, value.Date, true, id)
