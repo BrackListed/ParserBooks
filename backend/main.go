@@ -31,6 +31,9 @@ const redisAddr = "localhost:6379" //change to redis later, this is just so the 
 
 func main() {
 	var err error
+	if err := godotenv.Load(); err != nil {
+		log.Println("ENV failed to load in main: ", err.Error())
+	}
 	dbURL := os.Getenv("DOCKER_URL")
 	if dbURL == "" {
 		dbURL = os.Getenv("DATABASE_URL")
