@@ -832,7 +832,7 @@ export function Excel() {
 
   async function analyzeMaterialsFile(materials: File, isVariation: boolean){
     const formData = new FormData()
-    const id = uuidv4()
+    const tempID = uuidv4()
     formData.append("materials", materials)
     if (isVariation) {
       formData.append("type", "variation")
@@ -841,7 +841,7 @@ export function Excel() {
     }
     setMaterials([])
     setPage(1)
-    const result = await axios.post(`http://localhost:8080/analyze/materials/${id}`, formData)
+    const result = await axios.post(`http://localhost:8080/analyze/materials/${tempID}`, formData)
     setMaterials(result.data)
     console.log(result.data)
     setCountdown(60)

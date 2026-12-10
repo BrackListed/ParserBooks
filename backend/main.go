@@ -1246,7 +1246,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	id := r.PathValue("id")
+	id := r.PathValue("id") //this is the temporary id
 	log.Println("Processing materials")
 	materials, _, err := r.FormFile("materials") //returns the filestream(project), header(metadata/information), and error
 	var isVariation bool

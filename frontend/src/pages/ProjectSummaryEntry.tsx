@@ -868,7 +868,7 @@ export function ProjectSummaryEntry() {
 
   async function saveMaterials(projectId: string, materialInvoice: string, materialSupplier: string, materialItems: materialListType[]){
     const promises = materialItems.map((item) => {
-      const net_price = item.ex_gst * item.quantity
+      const net_price = item.ex_gst * item.quantity 
       const date = materialDate.split("/").reverse().join("/")
       axios.post(`http://localhost:8080/add/material/${projectId}`, {invoice: materialInvoice, supplier: materialSupplier, productCode: item.product_code, quantity: item.quantity, description: item.description, unit_price: item.ex_gst, net_price: net_price, gst: item.gst, total: item.total, date: date })
     })
