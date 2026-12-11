@@ -27,16 +27,16 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "redis:6379" //change to redis later, this is just so the backend can see the redis port on my local machine
+const redisAddr = "127.0.0.1:6379" //redis: seen by backend service in docker | 127.0.0.1: seen by local backend
 
 func main() {
 	var err error
 	if err := godotenv.Load(); err != nil {
 		log.Println("ENV failed to load in main: ", err.Error())
 	}
-	dbURL := os.Getenv("DOCKER_URL")
+	dbURL := os.Getenv("DATABASE_URL") //DATABASE_URL = NEON | DOCKER_URL = Docker service named "database"
 	if dbURL == "" {
-		dbURL = os.Getenv("DATABASE_URL")
+		dbURL = os.Getenv("DOCKER_URL")
 	}
 	db, err = pgxpool.New(context.Background(), dbURL)
 	if err != nil {

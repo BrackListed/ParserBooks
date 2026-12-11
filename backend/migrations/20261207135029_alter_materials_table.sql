@@ -1,5 +1,6 @@
 -- +goose Up
-SELECT 'up SQL query';
-
+ALTER TABLE materials
+ALTER COLUMN project_id DROP NOT NULL;
 -- +goose Down
-SELECT 'down SQL query';
+ALTER TABLE materials
+ALTER COLUMN project_id SET NOT NULL;
