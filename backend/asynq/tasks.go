@@ -132,7 +132,7 @@ Spreadsheet Cells:
 			},
 		)
 		if err != nil {
-			log.Println("Error soliciting response from Gemini in Extract Projects: ", err.Error())
+			log.Println("Error soliciting response from Gemini in HandleMaterialsTask: ", err.Error())
 		}
 		stringMessage := ai_response.Text()
 		var response MaterialsResponse

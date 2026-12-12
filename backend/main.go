@@ -1009,7 +1009,7 @@ func extractMaterials(w http.ResponseWriter, r *http.Request) {
 					` + newText,
 		},
 	); err != nil {
-		log.Println("Error soliciting response from Gemini in Extract Materials: ", err.Error())
+		log.Println("Error soliciting response from Gemini in extractMaterials: ", err.Error())
 		return
 	}
 	type materialList struct {
@@ -1163,7 +1163,7 @@ Structured spreadsheet text:
 	) {
 	}
 	if err != nil {
-		log.Println("Error soliciting response from Gemini in Extract Projects: ", err.Error())
+		log.Println("Error soliciting response from Gemini in analyzeProjects: ", err.Error())
 		return
 	}
 	stringMessage := ai_response.Text()
@@ -1463,7 +1463,7 @@ Spreadsheet Cells:
 		},
 	)
 	if err != nil {
-		log.Println("Error soliciting response from Gemini in Extract Projects: ", err.Error())
+		log.Println("Error soliciting response from Gemini in processLabour: ", err.Error())
 		return struct {
 			Labour []Labour `json:"labour"`
 		}{}
