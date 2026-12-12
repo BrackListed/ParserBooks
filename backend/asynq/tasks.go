@@ -143,7 +143,7 @@ Spreadsheet Cells:
 				openai.DefaultClientOptions()...,
 			)
 			resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
-				Model: "gpt-6.3-astra",
+				Model: "nvidia/nemotron-3-ultra-550b-a55b",
 				Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("Say this is a test")},
 			})
 			if err != nil {
