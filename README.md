@@ -13,7 +13,7 @@ A full-stack construction and project management app for tracking project financ
    docker compose up --build
    ```
 
-   This starts the database, Adminer, the backend API, and the frontend.
+   This starts the database, Adminer, Redis, the backend API, and the frontend.
 
 | Service | URL |
 |---|---|
@@ -21,6 +21,9 @@ A full-stack construction and project management app for tracking project financ
 | Backend API | http://localhost:8080 |
 | Postgres | localhost:5432 |
 | Adminer (DB UI) | http://localhost:8081 |
+| Redis (asynq queue) | localhost:6379 |
+
+> The backend connects to Redis at `127.0.0.1:6379` (set in `redisAddr` in `backend/main.go`). That works when the backend runs on your machine. If the backend runs inside Docker, change it to `redis:6379`.
 
 ---
 
@@ -35,11 +38,13 @@ A full-stack construction and project management app for tracking project financ
 * **Invoice Scanner** — upload an invoice PDF and the backend extracts its text and sends it to Google Gemini to pull out supplier, date, invoice number, and line items, ready to drop into the materials register.
 * **Excel Ingestion** — on the Import from Excel page:
   * **Project Details** — the spreadsheet is parsed cell by cell and sent to Gemini, which returns project name, client, address, dates, contract amounts, actual costs, and profit/margin as JSON. The backend encodes it into a Go struct and sends it to the frontend, where it fills in the project preview form. Dates are converted to `yyyy-mm-dd` so the date inputs can show them. Every field in the form can be edited before saving.
-  * **Materials** — each row is read with its cells kept together, then the rows are split into 15 chunks and sent to Gemini at the same time using goroutines. Gemini returns product code, date, supplier, invoice, quantity, description, unit price, total, whether the total includes GST, and the sheet's markup. The first and last rows of the sheet are sent along as context only, so Gemini can find the markup without turning those rows into items.
+  * **Materials** — each row is read with its cells kept together, then the rows are split into 15 chunks. Each chunk is queued as an [asynq](https://github.com/hibiken/asynq) task in Redis, and a worker pool of 15 picks the tasks up and sends them to Gemini. Gemini returns product code, date, supplier, invoice, quantity, description, unit price, total, whether the total includes GST, and the sheet's markup. The first and last rows of the sheet are sent along as context only, so Gemini can find the markup without turning those rows into items.
+    * **Saved to the database** — each worker works out Ex GST, Net, GST, and Total for its items and writes them straight into the `materials` table. The rows are saved with `temporary = true` and a `temporary_id`, a UUID the frontend creates for each upload and sends as `/analyze/materials/{id}`. That way every row from one upload can be found together before it's attached to a project.
+    * The endpoint returns once the tasks are queued, without waiting for Gemini. The Import from Excel page doesn't read the saved rows back yet, so the materials table stays empty after an upload for now (see Roadmap).
     * The rows appear in a table with Ex GST, Net Ex GST, GST, Total, and Total With Markup worked out per item, plus cards for Total Ex GST, Total Inc GST, and Total Inc GST With Markup.
     * The table shows 10 items per page, with Prev/Next buttons and a page number box, and can be searched by description.
     * Date, product code, supplier, invoice, description, quantity, and markup can be edited in place. The cells look like plain text, and the worked-out columns and totals update as you edit.
-  * **Labour** — the labour sheet goes through the same pipeline as Materials: rows are kept whole, split into 15 chunks, and sent to Gemini in parallel goroutines. Gemini returns date, worker, rate, hours, total, type, and notes for each row, using a labour-specific prompt with the same strict rules (no guessing between columns, `""` or `0` for missing fields, never null).
+  * **Labour** — the labour sheet still uses the earlier goroutine pipeline: rows are kept whole, split into 15 chunks, and sent to Gemini in parallel goroutines, and the results go straight back to the frontend without being saved. Gemini returns date, worker, rate, hours, total, type, and notes for each row, using a labour-specific prompt with the same strict rules (no guessing between columns, `""` or `0` for missing fields, never null).
     * The rows appear in a table that shows 10 items per page, with the same page controls as Materials.
     * A Total card adds up every row's total, so it matches the sheet.
     * Every field can be edited in place, and Type is a dropdown of Normal or Overtime.
@@ -99,28 +104,71 @@ Labour ingestion was built on the same pipeline, so labour sheets get the same s
 
 ---
 
+## 📬 Materials moved from goroutines to asynq
+
+Materials ingestion no longer runs its Gemini requests in goroutines inside the HTTP request. Each chunk is now an asynq task in Redis, and a worker saves its results straight to Postgres.
+
+| | Goroutines (before) | asynq (now) |
+|---|---|---|
+| Where the 15 requests run | Goroutines inside the HTTP handler | asynq workers (`Concurrency: 15`) started in `main.go` |
+| Spacing out requests | 150 ms stagger per goroutine | No stagger; the workers pick up tasks as they arrive |
+| Waiting for results | `sync.WaitGroup` holds the request open | The handler returns once the 15 tasks are queued |
+| Where results go | JSON response to the frontend | `INSERT` into `materials`, `temporary = true`, tagged with the upload's `temporary_id` |
+| If the server stops mid-upload | Results are lost | Tasks stay in Redis until a worker runs them |
+
+```mermaid
+flowchart LR
+    A["📄 .xlsx upload<br/>POST /analyze/materials/{id}"] --> B["Read cells,<br/>keep rows whole"]
+    B --> D["Split rows into<br/>15 chunks"]
+    D --> Q["NewMaterialsTask × 15<br/>analyze:materials"]
+    Q --> R[("Redis")]
+    R --> W["asynq workers<br/>Concurrency 15"]
+    W --> AI["🤖 Gemini<br/>one request per chunk"]
+    AI --> C["Work out Ex GST,<br/>Net, GST, Total"]
+    C --> DB[("Postgres materials<br/>temporary = true<br/>temporary_id = {id}")]
+```
+
+The task type and its handler are in [backend/asynq/tasks.go](backend/asynq/tasks.go). `HandleMaterialsTask` takes the shared `pgxpool` connection pool, so the workers don't open a new pool for each task.
+
+---
+
 ## 🔀 How an upload flows
 
-Every materials or labour upload follows the same path, from the Normal / Variation toggle to the 60-second lock:
+Materials and labour uploads both start with the Normal / Variation toggle and end with the 60-second lock. In between, materials go through asynq and labour still uses goroutines:
 
 ```mermaid
 sequenceDiagram
     actor U as User
     participant FE as Import from Excel page
     participant BE as Go backend
+    participant Q as Redis + asynq workers
     participant AI as Gemini
+    participant DB as Postgres
 
     U->>FE: Pick Normal or Variation, then upload a sheet
     FE->>FE: Show loading spinner on the card
-    FE->>BE: POST /analyze/materials or /analyze/labour<br/>(file + type = normal or variation)
-    BE->>BE: Read cells, keep rows whole, split into 15 chunks
-    par 15 goroutines, 150 ms apart
-        BE->>AI: Chunk + first and last rows as context
-        AI-->>BE: JSON items
+    alt Materials
+        FE->>FE: Create a temporary UUID for this upload
+        FE->>BE: POST /analyze/materials/{id}<br/>(file + type = normal or variation)
+        BE->>BE: Read cells, keep rows whole, split into 15 chunks
+        BE->>Q: Queue 15 analyze:materials tasks
+        BE-->>FE: Returns once queued
+        par 15 workers
+            Q->>AI: Chunk + first and last rows as context
+            AI-->>Q: JSON items
+            Q->>DB: INSERT into materials<br/>(temporary = true, temporary_id = id)
+        end
+    else Labour
+        FE->>BE: POST /analyze/labour<br/>(file + type = normal or variation)
+        BE->>BE: Read cells, keep rows whole, split into 15 chunks
+        par 15 goroutines, 150 ms apart
+            BE->>AI: Chunk + first and last rows as context
+            AI-->>BE: JSON items
+        end
+        BE->>BE: Tag every item with isVariation
+        BE-->>FE: All items combined
+        FE->>FE: Fill tables, work out totals
     end
-    BE->>BE: Tag every item with isVariation
-    BE-->>FE: All items combined
-    FE->>FE: Fill tables, work out totals
     FE->>FE: Lock every upload card for 60 s
     Note over FE,AI: Gemini's free tier allows 15 requests per minute,<br/>so the lock lets it reset before the next upload
 ```
@@ -139,7 +187,9 @@ flowchart TD
 
 ## 🗺️ Roadmap
 
-* **Save to Project Summary** — write the extracted project, materials, and labour data into Postgres.
+* **Show saved materials on the Import page** — read the temporary rows back by `temporary_id` so the materials table, totals, and editing work again with the asynq pipeline.
+* **Save to Project Summary** — attach the temporary materials to a project (set `project_id`, clear `temporary`), and write the extracted project and labour data into Postgres.
+* **Move labour to asynq** — run labour chunks as asynq tasks too, the same way as materials.
 * **Variation tab** — add editing and 10-per-page paging to the variation tables, and decide whether variation items should also stay in the main Materials and Labour tabs.
 
 ---
@@ -147,7 +197,8 @@ flowchart TD
 ## 🛠️ Tech Stack
 
 * **Frontend:** React, Vite, TypeScript, Tailwind CSS, react-router-dom
-* **Backend:** Go (goroutines + `sync.WaitGroup` for concurrent Gemini requests), PostgreSQL
+* **Backend:** Go, PostgreSQL (pgx)
+* **Background jobs:** asynq on Redis for materials ingestion; goroutines + `sync.WaitGroup` for labour ingestion
 * **File storage:** Supabase Storage
 * **AI:** Google Gemini
 * **Excel parsing:** tealeg/xlsx
