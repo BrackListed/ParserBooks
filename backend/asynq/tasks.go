@@ -11,6 +11,8 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/responses"
 	xlsx "github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
@@ -132,7 +134,16 @@ Spreadsheet Cells:
 			},
 		)
 		if err != nil {
-			log.Println("Error soliciting response from Gemini in HandleMaterialsTask: ", err.Error())
+			log.Println("Gemini response failed.. Switching to OpenAI")
+			client := openai.NewClient()
+			resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
+				Model: "gpt-6.3-astra",
+				Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("Say this is a test")},
+			})
+			if err != nil {
+				log.Print("Error querying OpenAI in HandeMaterialsTask: ", err.Error())
+			}
+			log.Println(resp.OutputText())
 		}
 		stringMessage := ai_response.Text()
 		var response MaterialsResponse
@@ -165,6 +176,7 @@ Spreadsheet Cells:
 				"ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", value.Supplier, value.Invoice, value.ProductCode, value.Quantity, value.Description, ex_gst, net_price, gst, total, value.Date, true, p.ID)
 			if err != nil {
 				log.Println("Error inserting & retrieving items from the db in HandleMaterialsTask: ", err.Error())
+				return err
 			}
 			permMaterials := []MaterialsDatabase{}
 			for rows.Next() {
