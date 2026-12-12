@@ -1296,7 +1296,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	}
 	length := len(values)
 	// var wg sync.WaitGroup            //apparently this is needed for goroutines to synchronize em
-	var responses []Materials        //create a dynamic array containing items of the struct fitting Response
+	// var responses []Materials        //create a dynamic array containing items of the struct fitting Response
 	increments := (length + 14) / 15 //ensures that if the number is like 1 it becomes 15, so it doesn't break the code and results to at least 1 increment, since go rounds down adding 14 never breaks it because it never goes high enough to reach the next tier.
 	for x := 0; x < length; x += int(increments) {
 		end := x + int(increments) //calculate the end so we have a basis for the chunk
@@ -1317,8 +1317,8 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("enqueued task: id=%s queue=%s", info.ID, info.Queue)
 	}
-	log.Print("Done processing all")
-	json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
+	// json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
+	w.WriteHeader(201)
 }
 
 func analyzeLabour(w http.ResponseWriter, r *http.Request) {

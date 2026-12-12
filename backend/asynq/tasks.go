@@ -11,6 +11,7 @@ import (
 
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 	xlsx "github.com/tealeg/xlsx/v3"
@@ -134,8 +135,13 @@ Spreadsheet Cells:
 			},
 		)
 		if err != nil {
-			log.Println("Gemini response failed.. Switching to OpenAI")
-			client := openai.NewClient()
+			log.Println("Gemini response failed.. Switching to OpenAI: ", err.Error())
+			if err := godotenv.Load(); err != nil {
+				log.Println("Error loading env for OpenAI")
+			}
+			client := openai.NewClient(
+				openai.DefaultClientOptions()...,
+			)
 			resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
 				Model: "gpt-6.3-astra",
 				Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("Say this is a test")},
