@@ -140,10 +140,10 @@ Spreadsheet Cells:
 			log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
 		}
 		materials := response.Materials
-		for index := range materials {
+		for index := range response.Materials {
 			date, err := strconv.ParseFloat(materials[index].Date, 64) //converts a string into a float, takes the string then a second value that dictates whether float64 or float32
 			if err != nil {
-				log.Println("Error converting date into float in processMaterials")
+				log.Println("Error converting date into float in processMaterials: ", err.Error())
 			}
 			convertedDate := xlsx.TimeFromExcelTime(date, false) //converts an excel time in float64 into Time.Time, xlsx advised if I don't know whether to use the 1900 or 1904 model then set the second variable to false
 			newDate := convertedDate.String()
@@ -164,13 +164,15 @@ Spreadsheet Cells:
 		RETURNING supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id`,
 				"ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", value.Supplier, value.Invoice, value.ProductCode, value.Quantity, value.Description, ex_gst, net_price, gst, total, value.Date, true, p.ID)
 			if err != nil {
-				log.Println("Error retrieving items from the db in HandleMaterialsTask: ", err.Error())
+				log.Println("Error inserting & retrieving items from the db in HandleMaterialsTask: ", err.Error())
 			}
-			materials := []MaterialsDatabase{}
+			permMaterials := []MaterialsDatabase{}
 			for rows.Next() {
+				log.Println("Hit the rowsnext")
 				var e MaterialsDatabase
 				rows.Scan(&e.Supplier, &e.Invoice, &e.ProductCode, &e.Quantity, &e.Description, &e.UnitPrice, &e.NetPrice, &e.Gst, &e.Total, &e.Date, &e.Temporary, &e.TemporaryID)
-				materials = append(materials, e)
+				permMaterials = append(permMaterials, e)
+				log.Println("Materials: ", permMaterials)
 			}
 		}
 		return err
