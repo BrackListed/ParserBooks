@@ -83,6 +83,7 @@ func NewMaterialsTask(joinedRows string, referenceRows []string, endRows []strin
 func HandleMaterialsTask(db *pgxpool.Pool) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
 	return func(ctx context.Context, t *asynq.Task) error {
 		var p geminiPayload
+		var stringMessage string
 		if err := json.Unmarshal(t.Payload(), &p); err != nil {
 			log.Println("Error unmarshalling payload into the variable p: ", err.Error())
 		}
@@ -134,6 +135,7 @@ Spreadsheet Cells:
 ` + p.JoinedRows,
 			},
 		)
+		stringMessage = ai_response.Text()
 		if err != nil {
 			log.Println("Gemini response failed.. Switching to OpenAI: ", err.Error())
 			if err := godotenv.Load(); err != nil {
@@ -149,9 +151,8 @@ Spreadsheet Cells:
 			if err != nil {
 				log.Print("Error querying OpenAI in HandeMaterialsTask: ", err.Error())
 			}
-			log.Println(resp.OutputText())
+			stringMessage = resp.OutputText()
 		}
-		stringMessage := ai_response.Text()
 		var response MaterialsResponse
 		if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 			log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
