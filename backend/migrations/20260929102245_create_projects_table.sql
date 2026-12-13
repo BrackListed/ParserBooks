@@ -13,5 +13,5 @@ CREATE TABLE projects(
 );
 
 -- +goose Down
-DROP TYPE IF EXISTS billing;
+DROP TYPE IF EXISTS billing CASCADE;
 DROP TABLE IF EXISTS projects;

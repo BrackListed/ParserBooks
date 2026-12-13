@@ -1,6 +1,7 @@
 -- +goose Up
-ALTER TABLE materials
+ALTER TABLE IF EXISTS materials
 ALTER COLUMN temporary SET DEFAULT TRUE;
+
 -- +goose Down
-ALTER TABLE materials
+ALTER TABLE IF EXISTS materials
 ALTER COLUMN temporary DROP DEFAULT;

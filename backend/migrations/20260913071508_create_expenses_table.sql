@@ -15,6 +15,6 @@ CREATE TABLE expenses(
 );
 
 -- +goose Down
-DROP TYPE IF EXISTS category_type;
-DROP TYPE IF EXISTS type_gst;
-DROP TABLE IF EXISTS expenses;
+DROP TYPE IF EXISTS category_type CASCADE;
+DROP TYPE IF EXISTS type_gst CASCADE;
+DROP TABLE IF EXISTS expenses CASCADE;

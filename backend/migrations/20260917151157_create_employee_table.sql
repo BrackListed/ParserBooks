@@ -10,4 +10,4 @@ CREATE TABLE employees(
 );
 
 -- +goose Down
-DROP TABLE IF EXISTS employees
+DROP TABLE IF EXISTS employees;

@@ -1,5 +1,5 @@
 -- +goose Up
-CREATE TABLE quotations(
+CREATE TABLE IF NOT EXISTS quotations(
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
     date TEXT,

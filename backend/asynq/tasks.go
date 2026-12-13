@@ -135,18 +135,50 @@ Spreadsheet Cells:
 ` + p.JoinedRows,
 			},
 		)
-		stringMessage = ai_response.Text()
+		if ai_response != nil {
+			stringMessage = ai_response.Text()
+		}
 		if err != nil {
 			log.Println("Gemini response failed.. Switching to OpenAI: ", err.Error())
 			if err := godotenv.Load(); err != nil {
-				log.Println("Error loading env for OpenAI")
+				log.Println("Error loading env for OpenAI: ", err.Error())
 			}
 			client := openai.NewClient(
 				openai.DefaultClientOptions()...,
 			)
 			resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
 				Model: "nvidia/nemotron-3-ultra-550b-a55b",
-				Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("Say this is a test")},
+				Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
+					`Extract materials data from a spreadsheet and return it as raw JSON.
+
+INPUT:
+- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
+- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "materials" array.
+
+RULES:
+1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
+2. Output exactly one object in "materials" for every data row in "Spreadsheet Cells".
+3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
+4. Read "markup" from "Reference Rows" or "End Rows". It is a single overall percentage; apply the same value to every item as a plain number (e.g. 35 or 35.99), without the % sign.
+5. "total_inc_gst" is true if the total column header says it includes GST (e.g. "Total Inc GST"), otherwise false. Use the same value for every item.
+6. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
+7. If a field is missing, use "" for strings and 0 for numbers. Never output null and never leave out a key.
+8. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
+
+OUTPUT FORMAT (return exactly this shape and nothing else):
+{"materials":[{"product_code":"string","date":"string","supplier":"string","invoice":"string","quantity":integer,"description":"string","unit_price":number,"total":number,"total_inc_gst":bool,"markup":number}]}
+
+Do not wrap the output in Markdown code fences (no ` + "```json" + `). Return raw JSON only.
+
+Reference Rows:
+` + strings.Join(p.ReferenceRows, "\n") + `
+
+End Rows:
+` + strings.Join(p.EndRows, "\n") + `
+
+Spreadsheet Cells:
+` + p.JoinedRows,
+				)},
 			})
 			if err != nil {
 				log.Print("Error querying OpenAI in HandeMaterialsTask: ", err.Error())
@@ -187,11 +219,9 @@ Spreadsheet Cells:
 			}
 			permMaterials := []MaterialsDatabase{}
 			for rows.Next() {
-				log.Println("Hit the rowsnext")
 				var e MaterialsDatabase
 				rows.Scan(&e.Supplier, &e.Invoice, &e.ProductCode, &e.Quantity, &e.Description, &e.UnitPrice, &e.NetPrice, &e.Gst, &e.Total, &e.Date, &e.Temporary, &e.TemporaryID)
 				permMaterials = append(permMaterials, e)
-				log.Println("Materials: ", permMaterials)
 			}
 		}
 		return err

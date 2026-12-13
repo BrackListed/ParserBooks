@@ -15,6 +15,6 @@ CREATE TABLE bills(
 );
 
 -- +goose Down
-DROP TYPE IF EXISTS priority_type;
-DROP TYPE IF EXISTS status_type ;
+DROP TYPE IF EXISTS priority_type CASCADE;
+DROP TYPE IF EXISTS status_type CASCADE ;
 DROP TABLE IF EXISTS bills;

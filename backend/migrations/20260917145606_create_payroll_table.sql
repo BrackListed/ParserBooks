@@ -10,4 +10,4 @@ CREATE TABLE payroll(
 );
 
 -- +goose Down
-DROP TABLE IF EXISTS payroll
+DROP TABLE IF EXISTS payroll;
