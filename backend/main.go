@@ -1278,6 +1278,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	var values []string //declare a dynamic array
 	for row := 0; row <= maxRow; row++ {
 		var selectedRow []string //reset the row every new iteration
+		var finalRow string
 		for col := 0; col <= maxCol; col++ {
 			cell, err := sh.Cell(row, col) //provided by xlsx, loop through the col before moving up the row, required to read cells
 			if err != nil {
@@ -1288,9 +1289,10 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimSpace(val) != "" { //remove whitespace
 				cell := fmt.Sprintf("Row: %d Col: %d Value: %s", row, col, val) //fmt sprintf builds a formatted string, %d is placeholder for int values, %s is placeholder for string values
 				selectedRow = append(selectedRow, cell)                         //append one more time to take the row only
+				finalRow = strings.Join(selectedRow, " ")
 			}
 		}
-		values = append(values, selectedRow...) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
+		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
 	length := len(values)
 	// var wg sync.WaitGroup            //apparently this is needed for goroutines to synchronize em
