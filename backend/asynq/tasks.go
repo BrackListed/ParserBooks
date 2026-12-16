@@ -14,6 +14,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
+	"github.com/redis/go-redis/v9"
 	xlsx "github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
@@ -80,7 +81,7 @@ func NewMaterialsTask(joinedRows string, referenceRows []string, endRows []strin
 	return asynq.NewTask(TypeAnalyzeMaterials, payload), nil
 }
 
-func HandleMaterialsTask(db *pgxpool.Pool) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
+func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
 	return func(ctx context.Context, t *asynq.Task) error {
 		var p geminiPayload
 		var stringMessage string
@@ -224,6 +225,7 @@ Spreadsheet Cells:
 				permMaterials = append(permMaterials, e)
 			}
 		}
+		rdb.Publish(ctx, "materials", "completed") //rdb.Publish basically says "send the 3rd param(value) into the 2nd param(channel)"
 		return err
 	}
 }

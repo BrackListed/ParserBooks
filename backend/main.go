@@ -20,12 +20,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
+	"github.com/redis/go-redis/v9"
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
 
 var db *pgxpool.Pool
+var rdb *redis.Client
 
 const redisAddr = "127.0.0.1:6379" //redis: seen by backend service in docker | 127.0.0.1: seen by local backend
 
@@ -46,6 +48,9 @@ func main() {
 		fmt.Fprintln(w, "Hello, World!")
 	})
 	defer db.Close()
+	rdb = redis.NewClient(&redis.Options{
+		Addr: "localhost:6379",
+	})
 	http.HandleFunc("/add/work-entry", addWorkEntry)
 	http.HandleFunc("/add/maintenance-schedule", addMaintenanceEntry)
 	http.HandleFunc("/add/quotation", addQuotationsEntry)
@@ -95,7 +100,8 @@ func main() {
 	)
 	// mux maps a type to a handler
 	mux := asynq.NewServeMux()
-	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db)) //passes db
+	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db, rdb)) //passes db
+	defer rdb.Close()
 	if err := srv.Start(mux); err != nil {
 		log.Fatalf("could not run server: %v", err)
 	}
@@ -1242,6 +1248,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	var ctx context.Context
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -1315,9 +1322,24 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 			log.Println("Redis: ", redisAddr)
 			log.Fatalf("could not enqueue task: %v", err)
 		}
-		log.Printf("enqueued task: id=%s queue=%s", info.ID, info.Queue)
+		log.Printf("enqueued task: id=%s queue=%s when=%s", info.ID, info.Queue, info.CompletedAt)
 	}
 	// json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
+	sub := rdb.Subscribe(ctx, "materials") //subscribes to redis channel: "materials" on tasks.go
+	defer sub.Close()
+	ch := sub.Channel() //creates a go channel that listens for all the things received in the redis channel "sub"
+	var isDone string
+	for msg := range ch { //unlike range on regular objects, channels only return 1 value, the value itself
+		isDone = msg.Payload
+	}
+	if isDone == "completed" {
+		rows, err := db.Query(ctx, "SELECT id, user_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id WHERE user_id = $1 AND temporary_id = $2", "ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", id)
+		if err != nil {
+			log.Print("Error retrieving rows in analyzeMaterials: ", err.Error())
+		}
+	} else {
+		return
+	}
 	w.WriteHeader(201)
 }
 
