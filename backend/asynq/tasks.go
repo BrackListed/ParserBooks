@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/redis/go-redis/v9"
+	"github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
 
@@ -79,7 +81,7 @@ func NewMaterialsTask(rows []string, isVariation bool, id string) (*asynq.Task, 
 func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc { //need to turn this into a handlerfunc cus we're gonna pass db into this so that it won't have to keep opening a new pool every task
 	return func(ctx context.Context, t *asynq.Task) error {
 		var p geminiPayload
-		var stringMessage string
+		var message []string
 		if err := json.Unmarshal(t.Payload(), &p); err != nil {
 			log.Println("Error unmarshalling payload into the variable p: ", err.Error())
 		}
@@ -104,18 +106,19 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 		}
 		increments := (length + 14) / 15
 		var wg sync.WaitGroup
-		for i := 0; i < length; i += increments { //GOOD
+		for i := 0; i < length; i += increments {
 			wg.Add(1)
-			go func(id int) { //good
-				defer wg.Done()
+			go func(id int) { //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
+				defer wg.Done()                                      //reduces the counter so 1 background task becomes 0
+				time.Sleep(time.Duration(id*150) * time.Millisecond) //space out the requests so they don't hit at the exact same timee)
 				end := i + increments
-				if end > length { //good
+				if end > length {
 					end = length
 				}
 				chunk := strings.Join(values[i:end], "\n")
-				ai_response, err := chat.SendMessage( //good
+				ai_response, err := chat.SendMessage(
 					ctx,
-					genai.Part{ //good
+					genai.Part{
 						Text: `Extract materials data from a spreadsheet and return it as raw JSON.
 						INPUT:
 						- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
@@ -153,17 +156,17 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 					},
 				)
 				if ai_response != nil {
-					stringMessage = ai_response.Text()
+					message = append(message, ai_response.Text())
 				}
 				if err != nil {
 					log.Println("Error querying Gemini.. Switching to OpenAI")
 					if err := godotenv.Load(); err != nil {
-						log.Println("Error loading env for OpenAI: ", err.Error()) //good
+						log.Println("Error loading env for OpenAI: ", err.Error())
 					}
 					client := openai.NewClient()
-					resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{ //good
+					resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
 						Model: "nvidia/nemotron-3-ultra-550b-a55b",
-						Input: responses.ResponseNewParamsInputUnion{OfString: openai.String( //good {()}
+						Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
 							`Extract materials data from a spreadsheet and return it as raw JSON.
 							INPUT:
 							- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
@@ -203,14 +206,43 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 					if err != nil {
 						log.Println("Error querying OpenAI: ", err.Error())
 					}
-					stringMessage = resp.OutputText()
+					message = append(message, resp.OutputText())
 				}
 			}(i)
 		}
 		wg.Wait()
+		stringMessage := strings.Join(message, " ")
 		var response MaterialsResponse
 		if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 			log.Println("Error unmarshalling AI response: ", err.Error())
+		}
+		materials := response.Materials
+		for i := range response.Materials {
+			date, err := strconv.ParseFloat(materials[i].Date, 64) //converts a string into a float, takes the string then a second value that dictates whether float64 or float32
+			if err != nil {
+				log.Println("Error converting date into float in processMaterials: ", err.Error())
+			}
+			convertedDate := xlsx.TimeFromExcelTime(date, false) //converts an excel time in float64 into Time.Time, xlsx advised if I don't know whether to use the 1900 or 1904 model then set the second variable
+			newDate := convertedDate.String()
+			materials[i].IsVariation = p.IsVariation
+			materials[i].Date = newDate[:10]
+		}
+		for _, value := range materials {
+			var ex_gst float64
+			if value.TotalIncGST {
+				ex_gst = value.UnitPrice / 1.10
+			} else {
+				ex_gst = value.UnitPrice
+			}
+			net_price := ex_gst * float64(value.Quantity)
+			gst := net_price * 0.10
+			total := net_price + gst
+			_, err := db.Exec(ctx, `INSERT INTO materials(user_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+				"ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", value.Supplier, value.Invoice, value.ProductCode, value.Quantity, value.Description, ex_gst, net_price, gst, total, value.Date, true, p.ID)
+			if err != nil {
+				log.Println("Error inserting & retrieving items from the db in HandleMaterialsTask: ", err.Error())
+				return err
+			}
 		}
 		return nil
 	}
