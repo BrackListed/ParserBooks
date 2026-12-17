@@ -152,13 +152,16 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 						Spreadsheet Cells: ` + chunk,
 					},
 				)
+				if ai_response != nil {
+					stringMessage = ai_response.Text()
+				}
 				if err != nil {
 					log.Println("Error querying Gemini.. Switching to OpenAI")
 					if err := godotenv.Load(); err != nil {
 						log.Println("Error loading env for OpenAI: ", err.Error()) //good
 					}
 					client := openai.NewClient()
-					_, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{ //good
+					resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{ //good
 						Model: "nvidia/nemotron-3-ultra-550b-a55b",
 						Input: responses.ResponseNewParamsInputUnion{OfString: openai.String( //good {()}
 							`Extract materials data from a spreadsheet and return it as raw JSON.
@@ -200,10 +203,15 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 					if err != nil {
 						log.Println("Error querying OpenAI: ", err.Error())
 					}
+					stringMessage = resp.OutputText()
 				}
 			}(i)
 		}
 		wg.Wait()
+		var response MaterialsResponse
+		if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
+			log.Println("Error unmarshalling AI response: ", err.Error())
+		}
 		return nil
 	}
 }
