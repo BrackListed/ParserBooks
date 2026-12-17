@@ -1302,8 +1302,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
 	length := len(values)
-	// var wg sync.WaitGroup            //apparently this is needed for goroutines to synchronize em
-	// var responses []Materials        //create a dynamic array containing items of the struct fitting Response
+	tasks.NewMaterialsTask(values, isVariation, id)
 	increments := (length + 14) / 15 //ensures that if the number is like 1 it becomes 15, so it doesn't break the code and results to at least 1 increment, since go rounds down adding 14 never breaks it because it never goes high enough to reach the next tier.
 	for x := 0; x < length; x += int(increments) {
 		end := x + int(increments) //calculate the end so we have a basis for the chunk
