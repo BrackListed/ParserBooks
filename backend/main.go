@@ -1301,29 +1301,16 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
-	length := len(values)
-	tasks.NewMaterialsTask(values, isVariation, id)
-	increments := (length + 14) / 15 //ensures that if the number is like 1 it becomes 15, so it doesn't break the code and results to at least 1 increment, since go rounds down adding 14 never breaks it because it never goes high enough to reach the next tier.
-	for x := 0; x < length; x += int(increments) {
-		end := x + int(increments) //calculate the end so we have a basis for the chunk
-		if end > length {
-			end = length //if the end is greater than the length default the end to the length
-		}
-		chunk := values[x:end] //slice the chunk, from the x to the end
-		client := asynq.NewClient(asynq.RedisClientOpt{Addr: redisAddr})
-		defer client.Close()
-		task, err := tasks.NewMaterialsTask(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, id) //pass this to the tasks package, just so it's marshalled and a new task is created(view tasks.go for reference)
-		if err != nil {
-			log.Fatalf("could not create task: %v", err)
-		}
-		info, err := client.Enqueue(task)
-		if err != nil {
-			log.Println("Redis: ", redisAddr)
-			log.Fatalf("could not enqueue task: %v", err)
-		}
-		log.Printf("enqueued task: id=%s queue=%s when=%s", info.ID, info.Queue, info.CompletedAt)
+	client := asynq.NewClient(asynq.RedisClientOpt{Addr: redisAddr})
+	task, err := tasks.NewMaterialsTask(values, isVariation, id)
+	if err != nil {
+		log.Fatalf("could not create task: %v", err)
 	}
-	// json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
+	info, err := client.Enqueue(task)
+	if err != nil {
+		log.Fatalf("could not enqueue task: %v", err)
+	}
+	log.Printf("enqueued task: id=%s queue=%s when=%s", info.ID, info.Queue, info.CompletedAt)
 	sub := rdb.Subscribe(ctx, "materials") //subscribes to redis channel: "materials" on tasks.go
 	defer sub.Close()
 	ch := sub.Channel() //creates a go channel that listens for all the things received in the redis channel "sub"
