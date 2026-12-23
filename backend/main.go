@@ -1254,12 +1254,11 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	ctx := context.Background()
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	id := r.PathValue("id") //this is the temporary id
+	// id := r.PathValue("id") //this is the temporary id
 	log.Println("Processing materials")
 	materials, _, err := r.FormFile("materials") //returns the filestream(project), header(metadata/information), and error
 	var isVariation bool
@@ -1307,38 +1306,110 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
-	client := asynq.NewClient(asynq.RedisClientOpt{Addr: redisAddr})
-	task, err := tasks.NewMaterialsTask(values, isVariation, id)
+	var wg sync.WaitGroup
+	length := len(values)
+	var responses []Materials
+	increments := (length + 14) / 15
+	i := 0
+	for x := 0; x < length; x += int(increments) {
+		i++                        //use to keep track, basically increments until the goroutine finishes so we know if we're on goroutine #1 or #2
+		end := x + int(increments) //calculate the end so we have a basis for the chunk
+		if end > length {
+			end = length //if the end is greater than the length default the end to the length
+		}
+		chunk := values[x:end] //slice the chunk, from the x to the end
+		go func(id int) {      //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
+			defer wg.Done()                                                                                           //reduces the counter so 1 background task becomes 0
+			time.Sleep(time.Duration(id*150) * time.Millisecond)                                                      //space out the requests so they don't hit at the exact same timee)
+			response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
+			responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
+		}(i) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
+		wg.Add(1)                                                                                                 //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"                                                                                //slice the chunk, from the x to the end
+		response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
+		responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
+	}
+	wg.Wait()
+	json.NewEncoder(w).Encode(responses)
+}
+
+func processMaterials(text string, reference []string, endRows []string, isVariation bool) struct {
+	Materials []Materials "json:\"materials\""
+} {
+	if err := godotenv.Load(); err != nil {
+		log.Println("ENV failed to load in Extract Materials: ", err.Error())
+	}
+	var apiKey = os.Getenv("GEMINI_API_KEY")
+	ctx := context.Background()
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+	})
 	if err != nil {
-		log.Fatalf("could not create task: %v", err)
+		log.Fatal(err)
 	}
-	info, err := client.Enqueue(task)
+	chat, err := client.Chats.Create(ctx, "gemini-3.5-flash-lite", nil, nil)
 	if err != nil {
-		log.Fatalf("could not enqueue task: %v", err)
+		log.Fatal(err)
 	}
-	log.Printf("enqueued task: id=%s queue=%s when=%s", info.ID, info.Queue, info.CompletedAt)
-	sub := rdb.Subscribe(ctx, "materials") //subscribes to redis channel: "materials" on tasks.go
-	defer sub.Close()
-	ch := sub.Channel() //creates a go channel that listens for all the things received in the redis channel "sub"
-	var isDone string
-	for msg := range ch { //unlike range on regular objects, channels only return 1 value, the value itself
-		isDone = msg.Payload
+	ai_response, err := chat.SendMessage(
+		ctx,
+		genai.Part{
+			// Join the collected strings before concatenating because values is a []string.
+			Text: `Extract materials data from a spreadsheet and return it as raw JSON.
+
+INPUT:
+- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
+- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "materials" array.
+
+RULES:
+1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
+2. Output exactly one object in "materials" for every data row in "Spreadsheet Cells".
+3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
+4. Read "markup" from "Reference Rows" or "End Rows". It is a single overall percentage; apply the same value to every item as a plain number (e.g. 35 or 35.99), without the % sign.
+5. "total_inc_gst" is true if the total column header says it includes GST (e.g. "Total Inc GST"), otherwise false. Use the same value for every item.
+6. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
+7. If a field is missing, use "" for strings and 0 for numbers. Never output null and never leave out a key.
+8. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
+
+OUTPUT FORMAT (return exactly this shape and nothing else):
+{"materials":[{"product_code":"string","date":"string","supplier":"string","invoice":"string","quantity":integer,"description":"string","unit_price":number,"total":number,"total_inc_gst":bool,"markup":number}]}
+
+Do not wrap the output in Markdown code fences (no ` + "```json" + `). Return raw JSON only.
+
+Reference Rows:
+` + strings.Join(reference, "\n") + `
+
+End Rows:
+` + strings.Join(endRows, "\n") + `
+
+Spreadsheet Cells:
+` + text,
+		},
+	)
+	if err != nil {
+		log.Println("Error soliciting response from Gemini in Extract Projects: ", err.Error())
+		return struct {
+			Materials []Materials `json:"materials"`
+		}{}
 	}
-	if isDone == "completed" {
-		rows, err := db.Query(ctx, "SELECT id, user_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, temporary, temporary_id WHERE user_id = $1 AND temporary_id = $2", "ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", id)
+	stringMessage := ai_response.Text()
+	var response MaterialsResponse
+	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
+		log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
+		return response
+	}
+	materials := response.Materials
+	for index := range materials {
+		date, err := strconv.ParseFloat(materials[index].Date, 64) //converts a string into a float, takes the string then a second value that dictates whether float64 or float32
 		if err != nil {
-			log.Print("Error retrieving rows in analyzeMaterials: ", err.Error())
+			log.Println("Error converting date into float in processMaterials")
 		}
-		materials := []Materials{}
-		for rows.Next() {
-			var e Materials
-			rows.Scan(&e.ID, &e.UserID, &e.Supplier, &e.Invoice, &e.ProductCode, &e.Quantity, &e.Description, &e.UnitPrice, &e.NetPrice, &e.GST, &e.TotalIncGST, &e.Date, &e.Temporary, &e.TemporaryID)
-			materials = append(materials, e)
-		}
-	} else {
-		return
+		convertedDate := xlsx.TimeFromExcelTime(date, false) //converts an excel time in float64 into Time.Time, xlsx advised if I don't know whether to use the 1900 or 1904 model then set the second variable to false
+		newDate := convertedDate.String()
+		materials[index].IsVariation = isVariation
+		materials[index].Date = newDate[:10] //turn the time into string
 	}
-	json.NewEncoder(w).Encode(materials)
+	return response
 }
 
 func analyzeLabour(w http.ResponseWriter, r *http.Request) {
@@ -1417,7 +1488,6 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1) //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
 	}
 	wg.Wait()
-	log.Print("Done processing all")
 	json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
 }
 

@@ -1,2 +1,3 @@
 .env
 tmp/
+asynq/tasks.go
