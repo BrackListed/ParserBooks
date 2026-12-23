@@ -1397,26 +1397,32 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 			Text: prompt,
 		},
 	)
-	message = append(message, ai_response.Text())
 	if err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
 		if err := godotenv.Load(); err != nil {
 			log.Println("Error loading env for OpenAI: ", err.Error())
 		}
 		client := openai.NewClient()
+		log.Println("Client initialized. Starting resp")
 		resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
 			Model: "nvidia/nemotron-3-ultra-550b-a55b",
 			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
 				prompt,
 			)},
 		})
+		log.Println("Resp is done")
 		if err != nil {
 			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
 		}
-		message = append(message, resp.OutputText())
+		if (len(resp.OutputText())) > 0 {
+			message = append(message, resp.OutputText())
+		}
 		// return struct {
 		// 	Materials []Materials `json:"materials"`
 		// }{}
+	}
+	if ai_response != nil && len(ai_response.Text()) > 0 {
+		message = append(message, ai_response.Text())
 	}
 	stringMessage := strings.Join(message, " ")
 	var response MaterialsResponse
