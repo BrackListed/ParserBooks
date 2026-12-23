@@ -159,7 +159,7 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 					message = append(message, ai_response.Text())
 				}
 				if err != nil {
-					log.Println("Error querying Gemini.. Switching to OpenAI")
+					log.Println("Error querying Gemini.. Switching to OpenAI 2: ", err.Error())
 					if err := godotenv.Load(); err != nil {
 						log.Println("Error loading env for OpenAI: ", err.Error())
 					}
