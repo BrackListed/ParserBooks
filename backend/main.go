@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/responses"
 	"github.com/redis/go-redis/v9"
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
@@ -1351,48 +1353,72 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 	if err != nil {
 		log.Fatal(err)
 	}
+	var message []string
+	prompt := fmt.Sprintf(
+		`
+		Extract materials data from a spreadsheet and return it as raw JSON.
+		INPUT:
+		- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
+		- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "materials" array.
+		RULES:
+		1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
+		2. Output exactly one object in "materials" for every data row in "Spreadsheet Cells".
+		3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
+		4. Read "markup" from "Reference Rows" or "End Rows". It is a single overall percentage; apply the same value to every item as a plain number (e.g. 35 or 35.99), without the percent sign.
+		5. "total_inc_gst" is true if the total column header says it includes GST (e.g. "Total Inc GST"), otherwise false. Use the same value for every item.
+		6. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
+		7. If a field is missing, use "" for strings and 0 for numbers. Never output null and never leave out a key.
+		8. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
+		OUTPUT FORMAT (return exactly this shape and nothing else):
+		{"materials":[
+			{
+				"product_code":string
+				"date":string
+				"supplier":string
+				"invoice":string
+				"quantity":integer
+				"description":string
+				"unit_price:number
+				"net_price":number
+				"is_inc_gst":bool
+				"markup":number
+			}
+		]}
+		Do not wrap the output in Markdown code fences (no `+"```json"+`). Return raw JSON only.`+
+			"Reference Rows: \n%s  \nEnd Rows: \n%s \nSpreadsheet Cells:\n%s",
+		strings.Join(reference, "\n"),
+		strings.Join(endRows, "\n"),
+		text,
+	)
 	ai_response, err := chat.SendMessage(
 		ctx,
 		genai.Part{
 			// Join the collected strings before concatenating because values is a []string.
-			Text: `Extract materials data from a spreadsheet and return it as raw JSON.
-
-INPUT:
-- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v".
-- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "materials" array.
-
-RULES:
-1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
-2. Output exactly one object in "materials" for every data row in "Spreadsheet Cells".
-3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
-4. Read "markup" from "Reference Rows" or "End Rows". It is a single overall percentage; apply the same value to every item as a plain number (e.g. 35 or 35.99), without the % sign.
-5. "total_inc_gst" is true if the total column header says it includes GST (e.g. "Total Inc GST"), otherwise false. Use the same value for every item.
-6. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
-7. If a field is missing, use "" for strings and 0 for numbers. Never output null and never leave out a key.
-8. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
-
-OUTPUT FORMAT (return exactly this shape and nothing else):
-{"materials":[{"product_code":"string","date":"string","supplier":"string","invoice":"string","quantity":integer,"description":"string","unit_price":number,"total":number,"total_inc_gst":bool,"markup":number}]}
-
-Do not wrap the output in Markdown code fences (no ` + "```json" + `). Return raw JSON only.
-
-Reference Rows:
-` + strings.Join(reference, "\n") + `
-
-End Rows:
-` + strings.Join(endRows, "\n") + `
-
-Spreadsheet Cells:
-` + text,
+			Text: prompt,
 		},
 	)
+	message = append(message, ai_response.Text())
 	if err != nil {
-		log.Println("Error soliciting response from Gemini in Extract Projects: ", err.Error())
-		return struct {
-			Materials []Materials `json:"materials"`
-		}{}
+		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
+		if err := godotenv.Load(); err != nil {
+			log.Println("Error loading env for OpenAI: ", err.Error())
+		}
+		client := openai.NewClient()
+		resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
+			Model: "nvidia/nemotron-3-ultra-550b-a55b",
+			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
+				prompt,
+			)},
+		})
+		if err != nil {
+			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
+		}
+		message = append(message, resp.OutputText())
+		// return struct {
+		// 	Materials []Materials `json:"materials"`
+		// }{}
 	}
-	stringMessage := ai_response.Text()
+	stringMessage := strings.Join(message, " ")
 	var response MaterialsResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 		log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
