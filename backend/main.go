@@ -1209,6 +1209,8 @@ Structured spreadsheet text:
 }
 
 type Materials struct {
+	ID          string  `json:"id"`
+	UserID      string  `json:"user_id"`
 	ProductCode string  `json:"product_code"`
 	Date        string  `json:"date"`
 	Supplier    string  `json:"supplier"`
@@ -1216,10 +1218,14 @@ type Materials struct {
 	Quantity    int     `json:"quantity"`
 	Description string  `json:"description"`
 	UnitPrice   float64 `json:"unit_price"`
-	Total       float64 `json:"total"`
-	TotalIncGST bool    `json:"total_inc_gst"`
+	NetPrice    float64 `json:"net_price"`
+	IsIncGST    bool    `json:"is_inc_gst"`
+	GST         float64 `json:"gst"`
+	TotalIncGST float64 `json:"total_inc_gst"`
 	Markup      float64 `json:"markup"`
 	IsVariation bool    `json:"isVariation"`
+	Temporary   bool    `json:"temporary"`
+	TemporaryID string  `json:"temporary_id"`
 }
 type MaterialsResponse struct {
 	Materials []Materials `json:"materials"`
@@ -1248,7 +1254,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-	var ctx context.Context
+	ctx := context.Background()
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -1323,10 +1329,16 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Print("Error retrieving rows in analyzeMaterials: ", err.Error())
 		}
+		materials := []Materials{}
+		for rows.Next() {
+			var e Materials
+			rows.Scan(&e.ID, &e.UserID, &e.Supplier, &e.Invoice, &e.ProductCode, &e.Quantity, &e.Description, &e.UnitPrice, &e.NetPrice, &e.GST, &e.TotalIncGST, &e.Date, &e.Temporary, &e.TemporaryID)
+			materials = append(materials, e)
+		}
 	} else {
 		return
 	}
-	w.WriteHeader(201)
+	json.NewEncoder(w).Encode(materials)
 }
 
 func analyzeLabour(w http.ResponseWriter, r *http.Request) {

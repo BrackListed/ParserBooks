@@ -244,6 +244,7 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 				return err
 			}
 		}
+		rdb.Publish(ctx, "materials", "completed") //rdb.Publish basically says "send the 3rd param(value) into the 2nd param(channel)"
 		return nil
 	}
 }
