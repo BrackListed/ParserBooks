@@ -14,6 +14,9 @@ import (
 	"sync"
 	"time"
 
+	tasks "backend/asynq"
+
+	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
@@ -27,6 +30,8 @@ import (
 
 var db *pgxpool.Pool
 var rdb *redis.Client
+
+const redisAddr = "127.0.0.1:6379" //redis: seen by backend service in docker | 127.0.0.1: seen by local backend
 
 func main() {
 	var err error
@@ -45,6 +50,9 @@ func main() {
 		fmt.Fprintln(w, "Hello, World!")
 	})
 	defer db.Close()
+	rdb = redis.NewClient(&redis.Options{
+		Addr: "localhost:6379",
+	})
 	http.HandleFunc("/add/work-entry", addWorkEntry)
 	http.HandleFunc("/add/maintenance-schedule", addMaintenanceEntry)
 	http.HandleFunc("/add/quotation", addQuotationsEntry)
@@ -78,6 +86,27 @@ func main() {
 	http.HandleFunc("/analyze/labour", analyzeLabour)
 	http.HandleFunc("/clear/file", clearFile)
 	fmt.Println("Server listening on port 8080")
+	srv := asynq.NewServer(
+		asynq.RedisClientOpt{Addr: redisAddr},
+		asynq.Config{
+			// Specify how many concurrent workers to use
+			Concurrency: 15,
+			// Optionally specify multiple queues with different priority.
+			Queues: map[string]int{
+				"critical": 6,
+				"default":  3,
+				"low":      1,
+			},
+			// See the godoc for other configuration options
+		},
+	)
+	// mux maps a type to a handler
+	mux := asynq.NewServeMux()
+	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db, rdb)) //passes db
+	defer rdb.Close()
+	if err := srv.Start(mux); err != nil {
+		log.Fatalf("could not run server: %v", err)
+	}
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
@@ -1283,26 +1312,25 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	length := len(values)
 	var responses []Materials
 	increments := (length + 14) / 15
-	id := 0
-	go func(id int) { //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
-		defer wg.Done() //reduces the counter so 1 background task becomes 0
-		for x := 0; x < length; x += int(increments) {
-			id++ //use to keep track, basically increments until the goroutine finishes so we know if we're on goroutine #1 or #2
-			log.Print("Routine: ", id)
-			end := x + int(increments) //calculate the end so we have a basis for the chunk
-			if end > length {
-				end = length //if the end is greater than the length default the end to the length
-			}
-			chunk := values[x:end]                                                                                    //slice the chunk, from the x to the end
+	i := 0
+	for x := 0; x < length; x += int(increments) {
+		i++                        //use to keep track, basically increments until the goroutine finishes so we know if we're on goroutine #1 or #2
+		end := x + int(increments) //calculate the end so we have a basis for the chunk
+		if end > length {
+			end = length //if the end is greater than the length default the end to the length
+		}
+		chunk := values[x:end] //slice the chunk, from the x to the end
+		go func(id int) {      //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
+			defer wg.Done()                                                                                           //reduces the counter so 1 background task becomes 0
 			time.Sleep(time.Duration(id*150) * time.Millisecond)                                                      //space out the requests so they don't hit at the exact same timee)
 			response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
 			responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
-			wg.Add(1)                                                                                                 //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
-		}
-	}(id) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
-	wg.Add(1)
+		}(i) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
+		wg.Add(1)                                                                                                 //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"                                                                                //slice the chunk, from the x to the end
+		response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
+		responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
+	}
 	wg.Wait()
-	log.Println(responses)
 	json.NewEncoder(w).Encode(responses)
 }
 
@@ -1369,28 +1397,32 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 			Text: prompt,
 		},
 	)
-	message = append(message, ai_response.Text())
 	if err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
 		if err := godotenv.Load(); err != nil {
 			log.Println("Error loading env for OpenAI: ", err.Error())
 		}
 		client := openai.NewClient()
+		log.Println("Client initialized. Starting resp")
 		resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
 			Model: "nvidia/nemotron-3-ultra-550b-a55b",
 			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
 				prompt,
 			)},
 		})
+		log.Println("Resp is done")
 		if err != nil {
 			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
 		}
-		if outputText := resp.OutputText(); outputText != "" {
-			message = append(message, outputText)
+		if (len(resp.OutputText())) > 0 {
+			message = append(message, resp.OutputText())
 		}
 		// return struct {
 		// 	Materials []Materials `json:"materials"`
 		// }{}
+	}
+	if ai_response != nil && len(ai_response.Text()) > 0 {
+		message = append(message, ai_response.Text())
 	}
 	stringMessage := strings.Join(message, " ")
 	var response MaterialsResponse
@@ -1480,8 +1512,8 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 		}
 		chunk := values[x:end] //slice the chunk, from the x to the end
 		go func(id int) {      //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
-			defer wg.Done() //reduces the counter so 1 background task becomes 0
-			// time.Sleep(time.Duration(id*150) * time.Millisecond)                                                   //space out the requests so they don't hit at the exact same timee)
+			defer wg.Done()                                                                                        //reduces the counter so 1 background task becomes 0
+			time.Sleep(time.Duration(id*150) * time.Millisecond)                                                   //space out the requests so they don't hit at the exact same timee)
 			response := processLabour(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
 			responses = append(responses, response.Labour...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
 		}(id) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
