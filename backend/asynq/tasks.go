@@ -109,8 +109,8 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 		for i := 0; i < length; i += increments {
 			wg.Add(1)
 			go func(id int) { //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
-				defer wg.Done()                                      //reduces the counter so 1 background task becomes 0
-				time.Sleep(time.Duration(id*150) * time.Millisecond) //space out the requests so they don't hit at the exact same timee)
+				defer wg.Done() //reduces the counter so 1 background task becomes 0
+				// time.Sleep(time.Duration(id*150) * time.Millisecond) //space out the requests so they don't hit at the exact same timee)
 				end := i + increments
 				if end > length {
 					end = length
@@ -211,6 +211,7 @@ func HandleMaterialsTask(db *pgxpool.Pool, rdb *redis.Client) asynq.HandlerFunc 
 			}(i)
 		}
 		wg.Wait()
+		log.Println("Message: ", message)
 		stringMessage := strings.Join(message, " ")
 		var response MaterialsResponse
 		if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
