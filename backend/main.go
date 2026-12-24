@@ -14,22 +14,18 @@ import (
 	"sync"
 	"time"
 
-	tasks "backend/asynq"
-
-	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/responses"
-	"github.com/redis/go-redis/v9"
+
+	// "github.com/openai/openai-go/v3"
+	// "github.com/openai/openai-go/v3/responses"
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
 	"google.golang.org/genai"
 )
 
 var db *pgxpool.Pool
-var rdb *redis.Client
 
 const redisAddr = "127.0.0.1:6379" //redis: seen by backend service in docker | 127.0.0.1: seen by local backend
 
@@ -50,9 +46,6 @@ func main() {
 		fmt.Fprintln(w, "Hello, World!")
 	})
 	defer db.Close()
-	rdb = redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
-	})
 	http.HandleFunc("/add/work-entry", addWorkEntry)
 	http.HandleFunc("/add/maintenance-schedule", addMaintenanceEntry)
 	http.HandleFunc("/add/quotation", addQuotationsEntry)
@@ -86,27 +79,7 @@ func main() {
 	http.HandleFunc("/analyze/labour", analyzeLabour)
 	http.HandleFunc("/clear/file", clearFile)
 	fmt.Println("Server listening on port 8080")
-	srv := asynq.NewServer(
-		asynq.RedisClientOpt{Addr: redisAddr},
-		asynq.Config{
-			// Specify how many concurrent workers to use
-			Concurrency: 15,
-			// Optionally specify multiple queues with different priority.
-			Queues: map[string]int{
-				"critical": 6,
-				"default":  3,
-				"low":      1,
-			},
-			// See the godoc for other configuration options
-		},
-	)
 	// mux maps a type to a handler
-	mux := asynq.NewServeMux()
-	mux.Handle(tasks.TypeAnalyzeMaterials, tasks.HandleMaterialsTask(db, rdb)) //passes db
-	defer rdb.Close()
-	if err := srv.Start(mux); err != nil {
-		log.Fatalf("could not run server: %v", err)
-	}
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
@@ -1308,35 +1281,29 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
-	var wg sync.WaitGroup
 	length := len(values)
 	var responses []Materials
 	increments := (length + 14) / 15
 	i := 0
+	var wg sync.WaitGroup
+	var mu sync.Mutex
 	for x := 0; x < length; x += int(increments) {
 		i++                        //use to keep track, basically increments until the goroutine finishes so we know if we're on goroutine #1 or #2
 		end := x + int(increments) //calculate the end so we have a basis for the chunk
 		if end > length {
 			end = length //if the end is greater than the length default the end to the length
 		}
-		chunk := values[x:end] //slice the chunk, from the x to the end
-		go func(id int) {      //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
-			defer wg.Done()                                                                                           //reduces the counter so 1 background task becomes 0
-			time.Sleep(time.Duration(id*150) * time.Millisecond)                                                      //space out the requests so they don't hit at the exact same timee)
-			response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
-			responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
-		}(i) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
-		wg.Add(1)                                                                                                 //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"                                                                                //slice the chunk, from the x to the end
-		response := processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
-		responses = append(responses, response.Materials...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
+		chunk := values[x:end]                                                                                                    //slice the chunk, from the x to the end
+		wg.Add(1)                                                                                                                 //add basically this is saying goroutine #1, storage is inside wg itself
+		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly. This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
 	}
-	wg.Wait()
+	wg.Wait() //pauses main until all workers trigger wg.done(wg becomes 0). Goroutines spawn workers concurrently in miliseconds, by the time it's reached the 15th goroutine 14/15 workers probably still aren't done. Wg.wait pauses it until it's all done
 	json.NewEncoder(w).Encode(responses)
 }
 
-func processMaterials(text string, reference []string, endRows []string, isVariation bool) struct {
-	Materials []Materials "json:\"materials\""
-} {
+func processMaterials(text string, reference []string, endRows []string, isVariation bool, id int, wg *sync.WaitGroup, responses *[]Materials, mu *sync.Mutex) { //we pass responses as *[]Materials because it says "open materials", the update gets thrown away if we do regular []Materials, so we use memory address via & and *
+	defer wg.Done() //defer waits till everything is done before executing wg.Done, wg.Done decreases the counter until it reaches 0, which is the signal wg.Wait is waiting for to unpause
+	log.Println("Goroutine: ", id)
 	if err := godotenv.Load(); err != nil {
 		log.Println("ENV failed to load in Extract Materials: ", err.Error())
 	}
@@ -1399,24 +1366,24 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 	)
 	if err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
-		if err := godotenv.Load(); err != nil {
-			log.Println("Error loading env for OpenAI: ", err.Error())
-		}
-		client := openai.NewClient()
-		log.Println("Client initialized. Starting resp")
-		resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
-			Model: "nvidia/nemotron-3-ultra-550b-a55b",
-			Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
-				prompt,
-			)},
-		})
-		log.Println("Resp is done")
-		if err != nil {
-			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
-		}
-		if (len(resp.OutputText())) > 0 {
-			message = append(message, resp.OutputText())
-		}
+		// if err := godotenv.Load(); err != nil {
+		// 	log.Println("Error loading env for OpenAI: ", err.Error())
+		// }
+		// client := openai.NewClient()
+		// log.Println("Client initialized. Starting resp")
+		// resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
+		// 	Model: "nvidia/nemotron-3-ultra-550b-a55b",
+		// 	Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
+		// 		prompt,
+		// 	)},
+		// })
+		// log.Println("Resp is done")
+		// if err != nil {
+		// 	log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
+		// }
+		// if (len(resp.OutputText())) > 0 {
+		// 	message = append(message, resp.OutputText())
+		// }
 		// return struct {
 		// 	Materials []Materials `json:"materials"`
 		// }{}
@@ -1428,7 +1395,7 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 	var response MaterialsResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 		log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
-		return response
+		return
 	}
 	materials := response.Materials
 	for index := range materials {
@@ -1441,7 +1408,9 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		materials[index].IsVariation = isVariation
 		materials[index].Date = newDate[:10] //turn the time into string
 	}
-	return response
+	mu.Lock() //lock the mutex, this makes it so no other goroutines can touch materials at the exact time
+	*responses = append(*responses, response.Materials...)
+	mu.Unlock() //unlock it, now the next goroutine can append
 }
 
 func analyzeLabour(w http.ResponseWriter, r *http.Request) {
