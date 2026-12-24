@@ -859,8 +859,62 @@ func getDispatchBoard(w http.ResponseWriter, r *http.Request) {
 		log.Print("Error initializing the default client in getDispatchBoard: ", err.Error())
 	}
 	defer res.Body.Close()
+	type Job struct {
+		UUID                     string  `json:"uuid"`
+		Active                   int     `json:"active"`
+		Date                     string  `json:"date"`
+		JobAddress               string  `json:"job_address"`
+		BillingAddress           string  `json:"billing_address"`
+		Status                   string  `json:"status"`
+		QuoteDate                string  `json:"quote_date"`
+		WorkOrderDate            string  `json:"work_order_date"`
+		InvoiceDate              string  `json:"invoice_date"`
+		WorkDoneDescription      string  `json:"work_done_description"`
+		GeneratedJobID           string  `json:"generated_job_id"`
+		CompletionDate           string  `json:"completion_date"`
+		CompletionActionedByUUID string  `json:"completion_actioned_by_uuid"`
+		UnsuccessfulDate         string  `json:"unsuccessful_date"`
+		PaymentDate              string  `json:"payment_date"`
+		PaymentMethod            string  `json:"payment_method"`
+		PaymentAmount            float64 `json:"payment_amount"`
+		PaymentActionedByUUID    string  `json:"payment_actioned_by_uuid"`
+		EditDate                 string  `json:"edit_date"`
+		PaymentNote              string  `json:"payment_note"`
+		ReadyToInvoice           string  `json:"ready_to_invoice"`
+		ReadyToInvoiceStamp      string  `json:"ready_to_invoice_stamp"`
+		CompanyUUID              string  `json:"company_uuid"`
+		GeoIsValid               int     `json:"geo_is_valid"`
+		Lng                      float64 `json:"lng"`
+		Lat                      float64 `json:"lat"`
+		GeoCountry               string  `json:"geo_country"`
+		GeoPostcode              string  `json:"geo_postcode"`
+		GeoState                 string  `json:"geo_state"`
+		GeoCity                  string  `json:"geo_city"`
+		GeoStreet                string  `json:"geo_street"`
+		GeoNumber                string  `json:"geo_number"`
+		PaymentProcessed         int     `json:"payment_processed"`
+		PaymentProcessedStamp    string  `json:"payment_processed_stamp"`
+		PaymentReceived          int     `json:"payment_received"`
+		PaymentReceivedStamp     string  `json:"payment_received_stamp"`
+		TotalInvoiceAmount       string  `json:"total_invoice_amount"`
+		JobIsScheduledUntilStamp string  `json:"job_is_scheduled_until_stamp"`
+		CategoryUUID             string  `json:"category_uuid"`
+		QueueUUID                string  `json:"queue_uuid"`
+		QueueExpiryDate          string  `json:"queue_expiry_date"`
+		Badges                   string  `json:"badges"`
+		QuoteSent                bool    `json:"quote_sent"`
+		InvoiceSent              bool    `json:"invoice_sent"`
+		PurchaseOrderNumber      string  `json:"purchase_order_number"`
+		InvoiceSentStamp         string  `json:"invoice_sent_stamp"`
+		QueueAssignedStaffUUID   string  `json:"queue_assigned_staff_uuid"`
+		QuoteSentStamp           string  `json:"quote_sent_stamp"`
+		JobDescription           string  `json:"job_description"`
+		CreatedByStaffUUID       string  `json:"created_by_staff_uuid"`
+	}
+	var Jobs []Job
 	body, _ := io.ReadAll(res.Body)
-	json.NewEncoder(w).Encode(string(body))
+	json.Unmarshal(body, &Jobs)
+	json.NewEncoder(w).Encode(Jobs)
 }
 
 func editEmployees(w http.ResponseWriter, r *http.Request) {
