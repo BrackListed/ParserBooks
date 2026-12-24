@@ -65,6 +65,7 @@ func main() {
 	http.HandleFunc("/get/projects", getProjects)
 	http.HandleFunc("/get/labour", getLabour)
 	http.HandleFunc("/get/materials", getMaterials)
+	http.HandleFunc("/get/dispatch-board", getDispatchBoard)
 	http.HandleFunc("/delete/work-entry/{id}", deleteWorkEntry)
 	http.HandleFunc("/delete/maintenance-schedule/{id}", deleteMaintenanceEntry)
 	http.HandleFunc("/delete/quotations/{id}", deleteQuotationsEntry)
@@ -836,6 +837,30 @@ func getLabour(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, e)
 	}
 	json.NewEncoder(w).Encode(entries)
+}
+
+func getDispatchBoard(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
+	w.Header().Set("Access-Control-Allow-Methods", "PATCH, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusOK)
+	}
+	if err := godotenv.Load(); err != nil {
+		log.Println("Error loading env in getDispatchBoard: ", err.Error())
+	}
+	apiKey := os.Getenv("SERVICEM8_API_KEY")
+	url := "https://api.servicem8.com/api_1.0/job.json"
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Add("accept", "application/json")
+	req.Header.Add("X-Api-Key", apiKey)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Print("Error initializing the default client in getDispatchBoard: ", err.Error())
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	json.NewEncoder(w).Encode(string(body))
 }
 
 func editEmployees(w http.ResponseWriter, r *http.Request) {
