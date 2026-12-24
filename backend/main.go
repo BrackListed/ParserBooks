@@ -17,11 +17,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
+	"github.com/openai/openai-go/v4"
+	ai_resp "github.com/openai/openai-go/v4/responses"
 
 	// "github.com/openai/openai-go/v3"
 	// "github.com/openai/openai-go/v3/responses"
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
+
 	"google.golang.org/genai"
 )
 
@@ -1445,27 +1448,24 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 	)
 	if err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
-		// if err := godotenv.Load(); err != nil {
-		// 	log.Println("Error loading env for OpenAI: ", err.Error())
-		// }
-		// client := openai.NewClient()
-		// log.Println("Client initialized. Starting resp")
-		// resp, err := client.Responses.New(context.TODO(), responses.ResponseNewParams{
-		// 	Model: "nvidia/nemotron-3-ultra-550b-a55b",
-		// 	Input: responses.ResponseNewParamsInputUnion{OfString: openai.String(
-		// 		prompt,
-		// 	)},
-		// })
-		// log.Println("Resp is done")
-		// if err != nil {
-		// 	log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
-		// }
-		// if (len(resp.OutputText())) > 0 {
-		// 	message = append(message, resp.OutputText())
-		// }
-		// return struct {
-		// 	Materials []Materials `json:"materials"`
-		// }{}
+		if err := godotenv.Load(); err != nil {
+			log.Println("Error loading env for OpenAI: ", err.Error())
+		}
+		client := openai.NewClient()
+		log.Println("Client initialized. Starting resp")
+		resp, err := client.Responses.New(context.TODO(), ai_resp.ResponseNewParams{
+			Model: "nvidia/nemotron-3-ultra-550b-a55b",
+			Input: ai_resp.ResponseNewParamsInputUnion{OfString: openai.String(
+				prompt,
+			)},
+		})
+		log.Println("Resp is done")
+		if err != nil {
+			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
+		}
+		if (len(resp.OutputText())) > 0 {
+			message = append(message, resp.OutputText())
+		}
 	}
 	if ai_response != nil && len(ai_response.Text()) > 0 {
 		message = append(message, ai_response.Text())
