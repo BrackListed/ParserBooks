@@ -1,5 +1,6 @@
 import axios from "axios"
 import { useEffect } from "react"
+import FullCalendar from "@/assets/Calendar"
 
 export function ServiceM8(){
 
@@ -7,11 +8,12 @@ export function ServiceM8(){
         const fetchDispatchBoard = async() => {
             const result = await axios.get("http://localhost:8080/get/dispatch-board")
             console.log(result.data)
-            console.log("ello")
         }
         fetchDispatchBoard()
     }, [])
     return(
-        <div>ServiceM8</div>
+        <div>
+            <FullCalendar></FullCalendar>
+        </div>
     )
 }
