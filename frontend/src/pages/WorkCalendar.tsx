@@ -232,7 +232,13 @@ export function WorkCalendar() {
 
   async function addEntry(date: CalendarDate | null, worker: string, project: string, type: string, hours: number){
     try{
-      const result = await axios.post("http://localhost:8080/add/work-entry", {date: date?.toString(), worker: worker, project: project, type: type, hours: Number(hours)})
+      const result = await axios.post("http://localhost:8080/add/work-entry", {
+        date: date?.toString(), 
+        worker: worker, 
+        project: project, 
+        type: type, 
+        hours: Number(hours)
+      })
       if(result.status === 201){
         console.log("Work entry successfully saved")
       }

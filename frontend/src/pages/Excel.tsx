@@ -104,14 +104,19 @@ interface projectType{
 interface materialType{
   date: string
   description: string
+  user_id: string
   invoice: string
   markup: number
   product_code: string
+  temporary: boolean
+  temporary_id: string
   quantity: number
   supplier: string
-  total: number
-  total_inc_gst: boolean
+  gst: number
+  is_inc_gst: boolean
   unit_price: number
+  net_price: number
+  total_inc_gst: number
   isVariation: boolean
 }
 
@@ -842,7 +847,7 @@ export function Excel() {
     setMaterials([])
     setPage(1)
     const result = await axios.post(`http://localhost:8080/analyze/materials/${tempID}`, formData)
-    // setMaterials(result.data)
+    setMaterials(result.data)
     console.log(result.data)
     setCountdown(60)
     const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
