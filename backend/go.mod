@@ -37,7 +37,7 @@ require (
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/openai/openai-go/v3 v3.111.0 // indirect
-	github.com/openai/openai-go/v4 v4.16.1 // indirect
+	github.com/openai/openai-go/v4 v4.0.0 // indirect
 	github.com/peterbourgon/diskv/v3 v3.0.1 // indirect
 	github.com/redis/go-redis/v9 v9.23.0 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect

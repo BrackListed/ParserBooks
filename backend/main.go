@@ -18,13 +18,11 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/ledongthuc/pdf"
 	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	ai_resp "github.com/openai/openai-go/v4/responses"
 
-	// "github.com/openai/openai-go/v3"
-	// "github.com/openai/openai-go/v3/responses"
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
-
 	"google.golang.org/genai"
 )
 
@@ -1451,10 +1449,16 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		if err := godotenv.Load(); err != nil {
 			log.Println("Error loading env for OpenAI: ", err.Error())
 		}
-		client := openai.NewClient()
+		key := os.Getenv("OPENAI_API_KEY")
+		base_url := os.Getenv("OPENAI_BASE_URL")
+		client := openai.NewClient(
+			option.WithAPIKey(key),
+			option.WithBaseURL(base_url),
+		)
 		log.Println("Client initialized. Starting resp")
 		resp, err := client.Responses.New(context.TODO(), ai_resp.ResponseNewParams{
 			Model: "nvidia/nemotron-3-ultra-550b-a55b",
+
 			Input: ai_resp.ResponseNewParamsInputUnion{OfString: openai.String(
 				prompt,
 			)},
@@ -1462,6 +1466,7 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		log.Println("Resp is done")
 		if err != nil {
 			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
+			return
 		}
 		if (len(resp.OutputText())) > 0 {
 			message = append(message, resp.OutputText())
