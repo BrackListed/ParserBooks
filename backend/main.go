@@ -19,7 +19,6 @@ import (
 	"github.com/ledongthuc/pdf"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
-	ai_resp "github.com/openai/openai-go/v4/responses"
 
 	storage_go "github.com/supabase-community/storage-go"
 	xlsx "github.com/tealeg/xlsx/v3"
@@ -1377,7 +1376,9 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)                                                                                                                 //add basically this is saying goroutine #1, storage is inside wg itself
 		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly(it points to the memory address). This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
 	}
+
 	wg.Wait() //pauses main until all workers trigger wg.done(wg becomes 0). Goroutines spawn workers concurrently in miliseconds, by the time it's reached the 15th goroutine 14/15 workers probably still aren't done. Wg.wait pauses it until it's all done
+	log.Println("Done")
 	json.NewEncoder(w).Encode(responses)
 }
 
@@ -1401,6 +1402,7 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		log.Fatal(err)
 	}
 	var message []string
+	var stringMessage string
 	prompt := fmt.Sprintf(
 		`
 		Extract materials data from a spreadsheet and return it as raw JSON.
@@ -1449,33 +1451,32 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		if err := godotenv.Load(); err != nil {
 			log.Println("Error loading env for OpenAI: ", err.Error())
 		}
-		key := os.Getenv("OPENAI_API_KEY")
-		base_url := os.Getenv("OPENAI_BASE_URL")
+		key := os.Getenv("NVIDIA_API_KEY")
 		client := openai.NewClient(
 			option.WithAPIKey(key),
-			option.WithBaseURL(base_url),
+			option.WithBaseURL("https://integrate.api.nvidia.com/v1"),
 		)
-		log.Println("Client initialized. Starting resp")
-		resp, err := client.Responses.New(context.TODO(), ai_resp.ResponseNewParams{
-			Model: "nvidia/nemotron-3-ultra-550b-a55b",
-
-			Input: ai_resp.ResponseNewParamsInputUnion{OfString: openai.String(
-				prompt,
-			)},
+		resp, err := client.Chat.Completions.New(context.TODO(), openai.ChatCompletionNewParams{
+			Model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+			Messages: []openai.ChatCompletionMessageParamUnion{openai.ChatCompletionMessageParamUnion{
+				OfUser: &openai.ChatCompletionUserMessageParam{
+					Content: openai.ChatCompletionUserMessageParamContentUnion{
+						OfString: openai.String(prompt),
+					},
+				},
+			}},
 		})
-		log.Println("Resp is done")
 		if err != nil {
 			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
 			return
 		}
-		if (len(resp.OutputText())) > 0 {
-			message = append(message, resp.OutputText())
-		}
+		log.Println("Resp is done")
+		stringMessage = fmt.Sprintf("%+v\n", resp) //format into a string
 	}
 	if ai_response != nil && len(ai_response.Text()) > 0 {
 		message = append(message, ai_response.Text())
 	}
-	stringMessage := strings.Join(message, " ")
+	stringMessage = strings.Join(message, " ")
 	var response MaterialsResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 		log.Println("Error decoding Gemini response in processMaterials: ", err.Error())
@@ -1517,6 +1518,7 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Println("Error reading material file in analyzeMaterials: ", err.Error())
 		http.Error(w, err.Error(), 400)
+		return
 	}
 	file, err := io.ReadAll(labour) //turn the file stream into bytes to be read by xlsx. Supabase isn't really optimal here, it doesn't need to be saved, plus even if it is we'll still do this
 	if err != nil {
