@@ -1377,13 +1377,13 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		}
 		chunk := values[x:end]                                                                                                    //slice the chunk, from the x to the end
 		wg.Add(1)                                                                                                                 //add basically this is saying goroutine #1, storage is inside wg itself
-		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly. This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
+		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly(it points to the memory address). This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
 	}
 	wg.Wait() //pauses main until all workers trigger wg.done(wg becomes 0). Goroutines spawn workers concurrently in miliseconds, by the time it's reached the 15th goroutine 14/15 workers probably still aren't done. Wg.wait pauses it until it's all done
 	json.NewEncoder(w).Encode(responses)
 }
 
-func processMaterials(text string, reference []string, endRows []string, isVariation bool, id int, wg *sync.WaitGroup, responses *[]Materials, mu *sync.Mutex) { //we pass responses as *[]Materials because it says "open materials", the update gets thrown away if we do regular []Materials, so we use memory address via & and *
+func processMaterials(text string, reference []string, endRows []string, isVariation bool, id int, wg *sync.WaitGroup, responses *[]Materials, mu *sync.Mutex) { //we pass responses as *[]Materials because it says "open/modify materials", the update gets thrown away if we do regular []Materials, so we use memory address via & and *
 	defer wg.Done() //defer waits till everything is done before executing wg.Done, wg.Done decreases the counter until it reaches 0, which is the signal wg.Wait is waiting for to unpause
 	log.Println("Goroutine: ", id)
 	if err := godotenv.Load(); err != nil {
@@ -1487,9 +1487,9 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 		materials[index].IsVariation = isVariation
 		materials[index].Date = newDate[:10] //turn the time into string
 	}
-	mu.Lock() //lock the mutex, this makes it so no other goroutines can touch materials at the exact time
-	*responses = append(*responses, response.Materials...)
-	mu.Unlock() //unlock it, now the next goroutine can append
+	mu.Lock()                                              //lock the mutex, this makes it so no other goroutines can touch materials at the exact time
+	*responses = append(*responses, response.Materials...) // * deference is the ooperation used on a pointer to access, read, or update it
+	mu.Unlock()                                            //unlock it, now the next goroutine can append
 }
 
 func analyzeLabour(w http.ResponseWriter, r *http.Request) {
@@ -1550,6 +1550,7 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 	length := len(values)
 	var wg sync.WaitGroup  //apparently this is needed for goroutines to synchronize em
 	var responses []Labour //create a dynamic array containing items of the struct fitting Response
+	var mu sync.Mutex
 	increments := (length + 14) / 15
 	id := 0 //id variable meant to keep track of which goroutine it is
 	for x := 0; x < length; x += int(increments) {
@@ -1558,22 +1559,16 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 		if end > length {
 			end = length //if the end is greater than the length default the end to the length
 		}
-		chunk := values[x:end] //slice the chunk, from the x to the end
-		go func(id int) {      //id is just a variable int, think: goroutine #(1) --> id, runs everytime i increments
-			defer wg.Done()                                                                                        //reduces the counter so 1 background task becomes 0
-			time.Sleep(time.Duration(id*150) * time.Millisecond)                                                   //space out the requests so they don't hit at the exact same timee)
-			response := processLabour(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation) //receive the return statement in the processMaterials
-			responses = append(responses, response.Labour...)                                                      //append them in a collection of responses, spread operator to go inside the responses just like in js
-		}(id) //this is where the id goes, this is basically assignign the number to whichever goroutine is now running
-		wg.Add(1) //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
+		chunk := values[x:end]                                                                                              //slice the chunk, from the x to the end                                                                                       //reduces the counter so 1 background task becomes 0                                                //space out the requests so they don't hit at the exact same timee)
+		go processLabour(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, &wg, &responses, &mu) //receive the return statement in the processMaterials                                                     //append them in a collection of responses, spread operator to go inside the responses just like in js
+		wg.Add(1)                                                                                                           //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
 	}
 	wg.Wait()
 	json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
 }
 
-func processLabour(text string, reference []string, endRows []string, isVariation bool) struct {
-	Labour []Labour "json:\"labour\""
-} {
+func processLabour(text string, reference []string, endRows []string, isVariation bool, wg *sync.WaitGroup, responses *[]Labour, mu *sync.Mutex) {
+	defer wg.Done()
 	if err := godotenv.Load(); err != nil {
 		log.Println("ENV failed to load in processLabour: ", err.Error())
 	}
@@ -1634,15 +1629,11 @@ Spreadsheet Cells:
 	)
 	if err != nil {
 		log.Println("Error soliciting response from Gemini in processLabour: ", err.Error())
-		return struct {
-			Labour []Labour `json:"labour"`
-		}{}
 	}
 	stringMessage := ai_response.Text()
 	var response LabourResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 		log.Println("Error decoding Gemini response in processLabour: ", err.Error())
-		return response
 	}
 	labourItems := response.Labour
 	for index := range labourItems {
@@ -1655,5 +1646,7 @@ Spreadsheet Cells:
 		labourItems[index].IsVariation = isVariation
 		labourItems[index].Date = newDate[:10]
 	}
-	return response
+	mu.Lock()
+	*responses = append(*responses, labourItems...)
+	mu.Unlock()
 }
