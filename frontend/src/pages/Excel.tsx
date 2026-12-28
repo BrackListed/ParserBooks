@@ -159,6 +159,9 @@ export function Excel() {
   const variationMaterialsTotalPages = Math.max(1, Math.ceil(filteredVariationMaterials.length / 10))
   const [variationLabourPage, setVariationLabourPage] = useState(1)
   const variationLabourTotalPages = Math.max(1, Math.ceil(variationLabour.length / 10))
+  const [materialMarkup, setMaterialMarkup] = useState(0)
+  const [labourMarkup, setLabourMarkup] = useState(0)
+  const labourMarkup = useState(0)
   const total_ex_gst = materials.reduce((sum, entry) => {
     const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
@@ -851,6 +854,7 @@ export function Excel() {
     const result = await axios.post(`http://localhost:8080/analyze/materials/${tempID}`, formData)
     setMaterials(result.data)
     console.log(result.data)
+    setMaterialMarkup(result.data[0]?.markup)
     setCountdown(60)
     const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
     setTimeout(() => clearInterval(timer), 60000)
@@ -868,6 +872,7 @@ export function Excel() {
     setLabourPage(1)
     const result = await axios.post("http://localhost:8080/analyze/labour", formData)
     setLabour(result.data)
+    setLabourMarkup(result.data[0]?.markup)
     console.log(result.data)
     setCountdown(60)
     const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
@@ -881,8 +886,8 @@ export function Excel() {
     })
   }
 
-  function sendProject(project: projectType | null){
-
+  function sendProject(projectId: string, project: projectType | null){
+    axios.post(`http://localhost:8080/add/project/${projectId}`, {name: project?.project_name, client: project?.client, address: project?.address, billingType: project?.billing_type, contractAmount: project?.total_contract_price, intitialVariation: project?.initial_variation, materialMarkup: materialMarkup, labourMarkup: labourMarkup})
   }
 
   function sendLabour(projectId: string, labour: labourType[]){
@@ -895,7 +900,7 @@ export function Excel() {
   async function saveAll(project: projectType | null, materials: materialType[], labour: labourType[]){
     const projectId = uuidv4()
     await Promise.all([
-      sendProject(project),
+      sendProject(projectId, project),
       sendMaterials(projectId, materials),
       sendLabour(projectId, labour),
     ])

@@ -856,7 +856,7 @@ export function ProjectSummaryEntry() {
   }
 
   async function saveProject(id: string, name: string, client: string, address: string, billingType: string, contractAmount: number, intitialVariation: number, materialMarkup: string | number, labourMarkup: string | number){
-    await axios.post("http://localhost:8080/add/project", {id: id, name: name, client: client, address: address, billingType: billingType, contractAmount: contractAmount, intitialVariation: intitialVariation, materialMarkup: materialMarkup, labourMarkup: labourMarkup})
+    await axios.post(`http://localhost:8080/add/project/${id}`, {name: name, client: client, address: address, billingType: billingType, contractAmount: contractAmount, intitialVariation: intitialVariation, materialMarkup: materialMarkup, labourMarkup: labourMarkup})
   }
 
   async function saveLabour(projectId: string, items: labourListType[]){
