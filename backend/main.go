@@ -1492,11 +1492,9 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 			}},
 		})
 		if err != nil {
-			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
+			log.Println("Error querying OpenAI in materials.. No fallback left: ", err.Error())
 			return
 		}
-
-		log.Println("Resp is done")
 		message = append(message, resp.Choices[0].Message.Content)
 	}
 	if ai_response != nil && len(ai_response.Text()) > 0 {
@@ -1535,6 +1533,7 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 	log.Println("Processing labour")
 	labour, _, err := r.FormFile("labour") //returns the filestream(project), header(metadata/information), and error
 	var isVariation bool
+	var increments int
 	labourType := r.FormValue("variation")
 	if labourType == "normal" {
 		isVariation = false
@@ -1581,10 +1580,12 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 		values = append(values, finalRow) //the row officially moves up, but since we moved it to the row loop it appends by row, rather than by column
 	}
 	length := len(values)
+	tempVal := strings.Join(values, "")
+	charLength := utf8.RuneCountInString(tempVal)
 	var wg sync.WaitGroup  //apparently this is needed for goroutines to synchronize em
 	var responses []Labour //create a dynamic array containing items of the struct fitting Response
 	var mu sync.Mutex
-	increments := (length + 14) / 15
+	increments = (length + 14) / 15
 	id := 0 //id variable meant to keep track of which goroutine it is
 	for x := 0; x < length; x += int(increments) {
 		id++                       //use to keep track, basically increments until the goroutine finishes so we know if we're on goroutine #1 or #2
@@ -1592,15 +1593,15 @@ func analyzeLabour(w http.ResponseWriter, r *http.Request) {
 		if end > length {
 			end = length //if the end is greater than the length default the end to the length
 		}
-		chunk := values[x:end]                                                                                              //slice the chunk, from the x to the end                                                                                       //reduces the counter so 1 background task becomes 0                                                //space out the requests so they don't hit at the exact same timee)
-		go processLabour(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, &wg, &responses, &mu) //receive the return statement in the processMaterials                                                     //append them in a collection of responses, spread operator to go inside the responses just like in js
-		wg.Add(1)                                                                                                           //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
+		chunk := values[x:end]                                                                                                                       //slice the chunk, from the x to the end                                                                                       //reduces the counter so 1 background task becomes 0                                                //space out the requests so they don't hit at the exact same timee)
+		go processLabour(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, &wg, &responses, &mu, &increments, charLength) //receive the return statement in the processMaterials                                                     //append them in a collection of responses, spread operator to go inside the responses just like in js
+		wg.Add(1)                                                                                                                                    //says "1 background task is spinning up, this is like counter = counter + 1, storage is inside the wg itself"
 	}
 	wg.Wait()
 	json.NewEncoder(w).Encode(responses) //encode those responses to be sent to the frontend
 }
 
-func processLabour(text string, reference []string, endRows []string, isVariation bool, wg *sync.WaitGroup, responses *[]Labour, mu *sync.Mutex) {
+func processLabour(text string, reference []string, endRows []string, isVariation bool, wg *sync.WaitGroup, responses *[]Labour, mu *sync.Mutex, increments *int, charLength int) {
 	defer wg.Done()
 	if err := godotenv.Load(); err != nil {
 		log.Println("ENV failed to load in processLabour: ", err.Error())
@@ -1673,7 +1674,31 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 	stringMessage := ai_response.Text()
 	var response LabourResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
-		log.Println("Error decoding Gemini response in processLabour: ", err.Error())
+		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
+		*increments = (charLength + 999) / 1000 //cus 1k chars is 250-400 tokens, then another 400 tokens for output, if we think in tokens then thats 8,000 tokens/800 tokens = 10 batches(groq's limit)
+		if err := godotenv.Load(); err != nil {
+			log.Println("Error loading env for OpenAI: ", err.Error())
+		}
+		key := os.Getenv("AI_API_KEY")
+		client := openai.NewClient(
+			option.WithAPIKey(key),
+			option.WithBaseURL("https://api.groq.com/openai/v1/"),
+		)
+		resp, err := client.Chat.Completions.New(context.TODO(), openai.ChatCompletionNewParams{
+			Model:           "openai/gpt-oss-20b",
+			ReasoningEffort: openai.ReasoningEffortLow,
+			Messages: []openai.ChatCompletionMessageParamUnion{openai.ChatCompletionMessageParamUnion{
+				OfUser: &openai.ChatCompletionUserMessageParam{
+					Content: openai.ChatCompletionUserMessageParamContentUnion{
+						OfString: openai.String(prompt),
+					},
+				},
+			}},
+		})
+		if err != nil {
+			log.Println("Error querying OpenAI in labour.. No fallback left: ", err.Error())
+			return
+		}
 	}
 	labourItems := response.Labour
 	for index := range labourItems {
