@@ -362,13 +362,14 @@ func addMaterial(w http.ResponseWriter, r *http.Request) {
 		GST         float64 `json:"gst"`
 		Total       float64 `json:"total"`
 		Date        string  `json:"date"`
+		IsVariation bool    `json:"is_variation"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		log.Println("Error decoding body in addMaterial: ", err.Error())
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	_, err := db.Exec(r.Context(), "INSERT INTO materials(user_id, project_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)", "ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", projectId, body.Supplier, body.Invoice, body.ProductCode, body.Quantity, body.Description, body.UnitPrice, body.NetPrice, body.GST, body.Total, body.Date)
+	_, err := db.Exec(r.Context(), "INSERT INTO materials(user_id, project_id, supplier, invoice, product_code, quantity, description, unit_price, net_price, gst, total, date, is_variation) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)", "ab22cf42-f2d6-401d-b3a8-5320f67bbbf5", projectId, body.Supplier, body.Invoice, body.ProductCode, body.Quantity, body.Description, body.UnitPrice, body.NetPrice, body.GST, body.Total, body.Date, body.IsVariation)
 	if err != nil {
 		log.Println("Error inserting into db in addMaterial: ", err.Error())
 		http.Error(w, err.Error(), 500)

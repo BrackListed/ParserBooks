@@ -874,7 +874,7 @@ export function Excel() {
   async function sendMaterials(projectId: string, materials: materialType[]){
     const promises = materials.map((item) => {
       const date = item.date.split("/").reverse().join("/")
-      axios.post(`http://localhost:8080/add/material/${projectId}`, {invoice: item.invoice, supplier: item.supplier, productCode: item.product_code, quantity: item.quantity, description: item.description, unit_price: item.unit_price, net_price: item.net_price, gst: item.gst, total: item.total_inc_gst, date: date, isVariation: item.isVariation})
+      axios.post(`http://localhost:8080/add/material/${projectId}`, {invoice: item.invoice, supplier: item.supplier, productCode: item.product_code, quantity: item.quantity, description: item.description, unit_price: item.unit_price, net_price: item.net_price, gst: item.gst, total: item.total_inc_gst, date: date, is_variation: item.isVariation})
     })
     await Promise.all(promises)
   }
