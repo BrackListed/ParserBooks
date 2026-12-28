@@ -39,13 +39,15 @@ A full-stack construction and project management app for tracking project financ
     * The rows appear in a table with Ex GST, Net Ex GST, GST, Total, and Total With Markup worked out per item, plus cards for Total Ex GST, Total Inc GST, and Total Inc GST With Markup.
     * The table shows 10 items per page, with Prev/Next buttons and a page number box, and can be searched by description.
     * Date, product code, supplier, invoice, description, quantity, and markup can be edited in place. The cells look like plain text, and the worked-out columns and totals update as you edit.
-  * **Labour** — the labour sheet uses the earlier version of the goroutine pipeline: rows are kept whole, split into 15 chunks, and sent to Gemini in parallel goroutines started 150 ms apart. Gemini returns date, worker, rate, hours, total, type, and notes for each row, using a labour-specific prompt with the same strict rules (no guessing between columns, `""` or `0` for missing fields, never null).
+  * **Labour** — the labour sheet goes through the same goroutine pipeline as Materials: rows are kept whole, split into 15 chunks, and sent to Gemini in parallel goroutines, with a mutex around the shared results. Gemini returns date, worker, rate, hours, total, type, and notes for each row, using a labour-specific prompt with the same strict rules (no guessing between columns, `""` or `0` for missing fields, never null).
     * The rows appear in a table that shows 10 items per page, with the same page controls as Materials.
     * A Total card adds up every row's total, so it matches the sheet.
     * Every field can be edited in place, and Type is a dropdown of Normal or Overtime.
   * **Normal and variation uploads** — the Materials and Labour upload cards each have a Normal / Variation toggle. Its setting is sent with the file, and the backend tags every item from that upload as variation or not. Materials and labour uploaded as variation also show up under the Variation tab:
     * **Variation materials** get the same three totals cards as Materials (Total Ex GST, Total Inc GST, Total Inc GST With Markup), can be searched by description, and show Ex GST, GST, and Total for each item.
     * **Variation labour** gets the same Total card as Labour.
+  * **AI fallback** — materials and labour chunks go to Gemini (`gemini-3.5-flash-lite`) first. If a Gemini request fails, that chunk is sent with the same prompt to `openai/gpt-oss-20b` on Groq, through its OpenAI-compatible API and the `openai-go` SDK. If Groq fails as well, that chunk is skipped.
+  * **Save to Project Summary** — once the project, materials, and labour have been checked and edited on the Import from Excel page, the **Save to Project Summary** button writes them to Postgres. It creates one project UUID, then sends the project to `/add/project/{projectId}`, each material to `/add/material/{projectId}`, and each labour row to `/add/labour/{projectId}`, all under that one ID.
   * **Upload cooldown** — while a materials or labour file is processing, its card shows a loading spinner. Once the results arrive, every upload card is locked for 60 seconds behind a countdown bar, so the next upload doesn't go over Gemini's 15 requests per minute.
   * **Exact math** — totals are worked out from unrounded values and only rounded to 2 decimals when shown on screen, so they stay as close to the spreadsheet as possible. Expenses are stored unrounded for the same reason.
 
@@ -168,7 +170,7 @@ sequenceDiagram
     H->>G15: go processMaterials(chunk 15, &wg, &responses, &mu)
     par all start at once
         G1->>AI: chunk 1 + first and last rows
-        AI-->>G1: strict JSON
+        AI-->>G1: strict JSON (or Groq gpt-oss-20b if Gemini fails)
         G1->>G1: convert dates, tag isVariation
         G1->>S: mu.Lock(), append, mu.Unlock()
         G1->>H: wg.Done()
@@ -184,7 +186,7 @@ sequenceDiagram
     H-->>H: encode 1,000 materials to the frontend (~3s total)
 ```
 
-**What changed besides speed:** the asynq version saved materials to Postgres as they came back. The goroutine version returns them to the frontend instead, so saving to the database is back on the Roadmap. Gemini's 15-requests-per-minute limit still applies, so uploads are still locked for 60 seconds afterwards.
+**What changed besides speed:** the asynq version saved materials to Postgres as they came back. The goroutine version returns them to the frontend instead, so they can be checked and edited first. Saving now happens when you press **Save to Project Summary** (see below). Gemini's 15-requests-per-minute limit still applies, so uploads are still locked for 60 seconds afterwards.
 
 ---
 
@@ -224,12 +226,37 @@ flowchart TD
     L -- "isVariation" --> VL["Variation → Labour<br/>Total card"]
 ```
 
+Pressing **Save to Project Summary** writes everything on the page to Postgres under one project ID:
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant FE as Import from Excel page
+    participant BE as Go backend
+    participant DB as Postgres
+
+    U->>FE: Click Save to Project Summary
+    FE->>FE: projectId = uuidv4()
+    par project
+        FE->>BE: POST /add/project/{projectId}
+        BE->>DB: INSERT project
+    and materials
+        loop each material row
+            FE->>BE: POST /add/material/{projectId}
+            BE->>DB: INSERT material
+        end
+    and labour
+        loop each labour row
+            FE->>BE: POST /add/labour/{projectId}
+            BE->>DB: INSERT labour
+        end
+    end
+```
+
 ---
 
 ## 🗺️ Roadmap
 
-* **Save to Project Summary** — write the extracted project, materials, and labour data into Postgres. (The asynq version saved materials as temporary rows; that went when asynq was removed.)
-* **Bring labour up to date** — give labour the same pipeline as materials: no 150 ms stagger, and a mutex around the shared results slice.
 * **Variation tab** — add editing and 10-per-page paging to the variation tables, and decide whether variation items should also stay in the main Materials and Labour tabs.
 
 ---
@@ -237,9 +264,9 @@ flowchart TD
 ## 🛠️ Tech Stack
 
 * **Frontend:** React, Vite, TypeScript, Tailwind CSS, react-router-dom
-* **Backend:** Go (goroutines + `sync.WaitGroup` + `sync.Mutex` for concurrent Gemini requests), PostgreSQL (pgx)
+* **Backend:** Go (goroutines + `sync.WaitGroup` + `sync.Mutex` for concurrent AI requests), PostgreSQL (pgx)
 * **File storage:** Supabase Storage
-* **AI:** Google Gemini
+* **AI:** Google Gemini (`gemini-3.5-flash-lite`), with `openai/gpt-oss-20b` on Groq as the fallback for materials and labour
 * **Excel parsing:** tealeg/xlsx
 * **Infra:** Docker, Docker Compose
 

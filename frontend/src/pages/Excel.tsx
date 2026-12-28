@@ -161,7 +161,6 @@ export function Excel() {
   const variationLabourTotalPages = Math.max(1, Math.ceil(variationLabour.length / 10))
   const [materialMarkup, setMaterialMarkup] = useState(0)
   const [labourMarkup, setLabourMarkup] = useState(0)
-  const labourMarkup = useState(0)
   const total_ex_gst = materials.reduce((sum, entry) => {
     const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
