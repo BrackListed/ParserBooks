@@ -28,8 +28,6 @@ import (
 
 var db *pgxpool.Pool
 
-const redisAddr = "127.0.0.1:6379" //redis: seen by backend service in docker | 127.0.0.1: seen by local backend
-
 func main() {
 	var err error
 	if err := godotenv.Load(); err != nil {
@@ -377,7 +375,16 @@ func addMaterial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(201)
+}
 
+func addExcel(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "http://localhost:5173")
+	w.Header().Set("Access-Control-Allow-Methods", "DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 }
 
 func deleteWorkEntry(w http.ResponseWriter, r *http.Request) {
@@ -1382,6 +1389,18 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 
 	wg.Wait() //pauses main until all workers trigger wg.done(wg becomes 0). Goroutines spawn workers concurrently in miliseconds, by the time it's reached the 15th goroutine 14/15 workers probably still aren't done. Wg.wait pauses it until it's all done
 	log.Println("Done")
+	for i := range responses {
+		var unit_price float64
+		if responses[i].IsIncGST {
+			unit_price = responses[i].UnitPrice / 1.10
+
+		} else {
+			unit_price = responses[i].UnitPrice
+		}
+		responses[i].NetPrice = unit_price * float64(responses[i].Quantity)
+		responses[i].GST = unit_price * 0.10
+		responses[i].TotalIncGST = responses[i].NetPrice + responses[i].GST
+	}
 	json.NewEncoder(w).Encode(responses)
 }
 
