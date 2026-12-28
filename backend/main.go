@@ -1638,7 +1638,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 		4. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
 		5. If a field has no matching column or is empty, use "" for strings and 0 for numbers. Never output null and never leave out a key.
 		6. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
-
+		7. "from" is from time, and "to" is to time. If these columns do not exist in the provided file, leave these values be.
 		OUTPUT FORMAT (return exactly this shape and nothing else):
 		{"labour":[
 				{
@@ -1649,6 +1649,8 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 					"total":number,
 					"type":string,
 					"notes":string
+					"from": string
+					"to": string
 				}
 			]
 		}

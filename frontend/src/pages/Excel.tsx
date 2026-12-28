@@ -129,6 +129,8 @@ interface labourType{
   type: string
   notes: string
   isVariation: boolean
+  from: string
+  to: string
 }
 
 export function Excel() {
@@ -873,19 +875,21 @@ export function Excel() {
   }
 
   async function sendMaterials(projectId: string, materials: materialType[]){
-    const promises = materials.map((item) => {
+    materials.map((item) => {
       const date = item.date.split("/").reverse().join("/")
       axios.post(`http://localhost:8080/add/material/${projectId}`, {invoice: item.invoice, supplier: item.supplier, productCode: item.product_code, quantity: item.quantity, description: item.description, unit_price: item.unit_price, net_price: item.net_price, gst: item.gst, total: item.total_inc_gst, date: date, is_variation: item.isVariation})
     })
-    await Promise.all(promises)
   }
 
   function sendProject(project: projectType | null){
 
   }
 
-  function sendLabour(labour: labourType[]){
-
+  function sendLabour(projectId: string, labour: labourType[]){
+    labour.map((item) => {
+      const date = item.date.replace("-", "/")
+      axios.post(`http://localhost:8080/add/labour/${projectId}`, {date: date, employee: item.worker, type: item.type, from_time: item.from, to_time: item.to, hours: item.hours, total: item.total, notes: item.notes})
+    })
   }
 
   async function saveAll(project: projectType | null, materials: materialType[], labour: labourType[]){
@@ -893,7 +897,7 @@ export function Excel() {
     await Promise.all([
       sendProject(project),
       sendMaterials(projectId, materials),
-      sendLabour(labour),
+      sendLabour(projectId, labour),
     ])
   }
 }
