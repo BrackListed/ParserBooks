@@ -100,24 +100,24 @@ interface projectType{
   target_completion_date: string
   total_contract_price: number
 }
-
-interface materialType{
-  date: string
-  description: string
-  user_id: string
-  invoice: string
-  markup: number
-  product_code: string
-  temporary: boolean
-  temporary_id: string
-  quantity: number
-  supplier: string
-  gst: number
-  is_inc_gst: boolean
-  unit_price: number
-  net_price: number
-  total_inc_gst: number
-  isVariation: boolean
+interface materialType {
+  id: string;
+  user_id: string;
+  product_code: string;
+  date: string;
+  supplier: string;
+  invoice: string;
+  quantity: number;
+  description: string;
+  unit_price: number;
+  net_price: number;
+  is_inc_gst: boolean;
+  gst: number;
+  total_inc_gst: number;
+  markup: number;
+  isVariation: boolean;
+  temporary: boolean;
+  temporary_id: string;
 }
 
 interface labourType{
@@ -401,7 +401,7 @@ export function Excel() {
                     >
                       Variation
                     </Button>
-                    <Button className="w-fit rounded-full bg-emerald-600 text-white hover:bg-emerald-500">
+                    <Button onClick={() => saveAll(project, materials, labour)} className="w-fit rounded-full bg-emerald-600 text-white hover:bg-emerald-500">
                       Save to Project Summary
                     </Button>
                   </div>
@@ -870,4 +870,30 @@ export function Excel() {
     const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
     setTimeout(() => clearInterval(timer), 60000)
   }
+
+  async function sendMaterials(projectId: string, materials: materialType[]){
+    const promises = materials.map((item) => {
+      const date = item.date.split("/").reverse().join("/")
+      axios.post(`http://localhost:8080/add/material/${projectId}`, {invoice: item.invoice, supplier: item.supplier, productCode: item.product_code, quantity: item.quantity, description: item.description, unit_price: item.unit_price, net_price: item.net_price, gst: item.gst, total: item.total_inc_gst, date: date, isVariation: item.isVariation})
+    })
+    await Promise.all(promises)
+  }
+
+  function sendProject(project: projectType | null){
+
+  }
+
+  function sendLabour(labour: labourType[]){
+
+  }
+
+  async function saveAll(project: projectType | null, materials: materialType[], labour: labourType[]){
+    const projectId = uuidv4()
+    await Promise.all([
+      sendProject(project),
+      sendMaterials(projectId, materials),
+      sendLabour(labour),
+    ])
+  }
 }
+
