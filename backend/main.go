@@ -1615,6 +1615,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 	if err != nil {
 		log.Fatal(err)
 	}
+	var stringMessage string
 	prompt := fmt.Sprintf(
 		`Extract labour data from a spreadsheet and return it as raw JSON.
 		INPUT:
@@ -1670,8 +1671,9 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 	)
 	if err != nil {
 		log.Println("Error soliciting response from Gemini in processLabour: ", err.Error())
+		return
 	}
-	stringMessage := ai_response.Text()
+	stringMessage = ai_response.Text()
 	var response LabourResponse
 	if err := json.Unmarshal([]byte(stringMessage), &response); err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
@@ -1699,6 +1701,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 			log.Println("Error querying OpenAI in labour.. No fallback left: ", err.Error())
 			return
 		}
+		stringMessage = resp.Choices[0].Message.Content
 	}
 	labourItems := response.Labour
 	for index := range labourItems {

@@ -866,6 +866,7 @@ export function Excel() {
     setLabourPage(1)
     const result = await axios.post("http://localhost:8080/analyze/labour", formData)
     setLabour(result.data)
+    console.log(result.data)
     setCountdown(60)
     const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
     setTimeout(() => clearInterval(timer), 60000)
