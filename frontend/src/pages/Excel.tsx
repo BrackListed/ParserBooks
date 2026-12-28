@@ -158,18 +158,18 @@ export function Excel() {
   const [variationLabourPage, setVariationLabourPage] = useState(1)
   const variationLabourTotalPages = Math.max(1, Math.ceil(variationLabour.length / 10))
   const total_ex_gst = materials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     return sum + net_ex_gst
   }, 0)
   const total_inc_gst = materials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     const gst = net_ex_gst * 0.10
     return sum + (net_ex_gst + gst)
   }, 0)
   const total_inc_gst_with_markup = materials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     const gst = net_ex_gst * 0.10
     const inc_gst = net_ex_gst + gst
@@ -179,18 +179,18 @@ export function Excel() {
     return sum + entry.total
   }, 0)
   const variation_total_ex_gst = variationMaterials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     return sum + net_ex_gst
   }, 0)
   const variation_total_inc_gst = variationMaterials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     const gst = net_ex_gst * 0.10
     return sum + (net_ex_gst + gst)
   }, 0)
   const variation_total_inc_gst_with_markup = variationMaterials.reduce((sum, entry) => {
-    const ex_gst = entry.total_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
+    const ex_gst = entry.is_inc_gst ? (entry.unit_price / 1.10) : entry.unit_price
     const net_ex_gst = ex_gst * entry.quantity
     const gst = net_ex_gst * 0.10
     const inc_gst = net_ex_gst + gst
@@ -520,7 +520,7 @@ export function Excel() {
                       </TableHeader>
                       <TableBody>
                         {filteredMaterials.slice((page - 1) * 10, page * 10).map((material) => {
-                          const ex_gst = material.total_inc_gst ? (material.unit_price / 1.10) : material.unit_price //a material with gst is 100% or 1 (base) + 10% or 0.1(gst). Dividing by 1.10 reverts it back to the base value. 1.1/1.1 = 1
+                          const ex_gst = material.is_inc_gst ? (material.unit_price / 1.10) : material.unit_price //a material with gst is 100% or 1 (base) + 10% or 0.1(gst). Dividing by 1.10 reverts it back to the base value. 1.1/1.1 = 1
                           const net_ex_gst = ex_gst * material.quantity
                           const gst = net_ex_gst * 0.10
                           const total_inc_gst = net_ex_gst + gst
@@ -719,7 +719,7 @@ export function Excel() {
                           </TableHeader>
                           <TableBody>
                             {filteredVariationMaterials.slice((variationMaterialsPage - 1) * 10, variationMaterialsPage * 10).map((material) => {
-                              const ex_gst = material.total_inc_gst ? (material.unit_price / 1.10) : material.unit_price
+                              const ex_gst = material.is_inc_gst ? (material.unit_price / 1.10) : material.unit_price
                               const net_ex_gst = ex_gst * material.quantity
                               const gst = net_ex_gst * 0.10
                               const total_inc_gst = net_ex_gst + gst
