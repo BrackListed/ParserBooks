@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -1362,6 +1363,8 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	}
 	length := len(values)
 	var responses []Materials
+	tempVal := strings.Join(values, "")
+	charLength := utf8.RuneCountInString(tempVal)
 	increments := (length + 14) / 15
 	i := 0
 	var wg sync.WaitGroup
@@ -1372,9 +1375,9 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 		if end > length {
 			end = length //if the end is greater than the length default the end to the length
 		}
-		chunk := values[x:end]                                                                                                                         //slice the chunk, from the x to the end
-		wg.Add(1)                                                                                                                                      //add basically this is saying goroutine #1, storage is inside wg itself
-		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu, &increments, length) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly(it points to the memory address). This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
+		chunk := values[x:end]                                                                                                                             //slice the chunk, from the x to the end
+		wg.Add(1)                                                                                                                                          //add basically this is saying goroutine #1, storage is inside wg itself
+		go processMaterials(strings.Join(chunk, "\n"), values[0:5], values[len(values)-5:], isVariation, i, &wg, &responses, &mu, &increments, charLength) //receive the return statement in the processMaterials, pass the pointers "&" so that we can access teh memory address directly(it points to the memory address). This is so that the moment we update the change, the change isn't lost because the copy that we passed isn't being modified, it's the memory address of the object itself.
 	}
 
 	wg.Wait() //pauses main until all workers trigger wg.done(wg becomes 0). Goroutines spawn workers concurrently in miliseconds, by the time it's reached the 15th goroutine 14/15 workers probably still aren't done. Wg.wait pauses it until it's all done
@@ -1382,7 +1385,7 @@ func analyzeMaterials(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(responses)
 }
 
-func processMaterials(text string, reference []string, endRows []string, isVariation bool, id int, wg *sync.WaitGroup, responses *[]Materials, mu *sync.Mutex, increments *int, length int) { //we pass responses as *[]Materials because it says "open/modify materials", the update gets thrown away if we do regular []Materials, so we use memory address via & and *
+func processMaterials(text string, reference []string, endRows []string, isVariation bool, id int, wg *sync.WaitGroup, responses *[]Materials, mu *sync.Mutex, increments *int, charLength int) { //we pass responses as *[]Materials because it says "open/modify materials", the update gets thrown away if we do regular []Materials, so we use memory address via & and *
 	defer wg.Done() //defer waits till everything is done before executing wg.Done, wg.Done decreases the counter until it reaches 0, which is the signal wg.Wait is waiting for to unpause
 	log.Println("Goroutine: ", id)
 	if err := godotenv.Load(); err != nil {
@@ -1448,7 +1451,7 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 	)
 	if err != nil {
 		log.Println("Error querying Gemini in processMaterials. Switching to OpenAI... :", err.Error())
-		*increments = (length + 9) / 10
+		*increments = (charLength + 999) / 1000 //cus 1k chars is 250-400 tokens, then another 400 tokens for output, if we think in tokens then thats 8,000 tokens/800 tokens = 10 batches(groq's limit)
 		if err := godotenv.Load(); err != nil {
 			log.Println("Error loading env for OpenAI: ", err.Error())
 		}
@@ -1458,7 +1461,8 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 			option.WithBaseURL("https://api.groq.com/openai/v1/"),
 		)
 		resp, err := client.Chat.Completions.New(context.TODO(), openai.ChatCompletionNewParams{
-			Model: "openai/gpt-oss-20b",
+			Model:           "openai/gpt-oss-20b",
+			ReasoningEffort: openai.ReasoningEffortLow,
 			Messages: []openai.ChatCompletionMessageParamUnion{openai.ChatCompletionMessageParamUnion{
 				OfUser: &openai.ChatCompletionUserMessageParam{
 					Content: openai.ChatCompletionUserMessageParamContentUnion{
@@ -1471,9 +1475,9 @@ func processMaterials(text string, reference []string, endRows []string, isVaria
 			log.Println("Error querying OpenAI.. No fallback left: ", err.Error())
 			return
 		}
+
 		log.Println("Resp is done")
-		stringMessage = fmt.Sprintf("%+v\n", resp) //format into a string
-		log.Println(stringMessage)
+		message = append(message, resp.Choices[0].Message.Content)
 	}
 	if ai_response != nil && len(ai_response.Text()) > 0 {
 		message = append(message, ai_response.Text())
