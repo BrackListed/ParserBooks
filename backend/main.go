@@ -1614,6 +1614,48 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 	if err != nil {
 		log.Fatal(err)
 	}
+	prompt := fmt.Sprintf(
+		`Extract labour data from a spreadsheet and return it as raw JSON.
+		INPUT:
+		- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v". Column numbers start from 0.
+		- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "labour" array.
+
+		FIELDS:
+		- date: the date the work was done
+		- worker: the person or category doing the work (e.g. "Khoa", "DCP", "Angus"); the header may say "Worker" or "Category"
+		- rate: cost per hour
+		- hours: number of hours worked
+		- total: the line total for that row
+		- type: the kind of labour if a column states it (e.g. "Normal", "Overtime")
+		- notes: any notes or comments for that row
+
+		RULES:
+		1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
+		2. Output exactly one object in "labour" for every data row in "Spreadsheet Cells".
+		3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
+		4. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
+		5. If a field has no matching column or is empty, use "" for strings and 0 for numbers. Never output null and never leave out a key.
+		6. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
+
+		OUTPUT FORMAT (return exactly this shape and nothing else):
+		{"labour":[
+				{
+					"date":string,
+					"worker":string,
+					"rate":number,
+					"hours":number,
+					"total":number,
+					"type":string,
+					"notes":string
+				}
+			]
+		}
+		Do not wrap the output in Markdown code fences (no `+"```json"+`). Return raw JSON only.`+
+			"Reference Rows: \n%s  \nEnd Rows: \n%s \nSpreadsheet Cells:\n%s",
+		strings.Join(reference, "\n"),
+		strings.Join(endRows, "\n"),
+		text,
+	)
 	chat, err := client.Chats.Create(ctx, "gemini-3.5-flash-lite", nil, nil)
 	if err != nil {
 		log.Fatal(err)
@@ -1622,42 +1664,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 		ctx,
 		genai.Part{
 			// Join the collected strings before concatenating because values is a []string.
-			Text: `Extract labour data from a spreadsheet and return it as raw JSON.
-
-INPUT:
-- "Spreadsheet Cells": the line items to extract, one non-empty cell per line in the format "Row: r Col: c Value: v". Column numbers start from 0.
-- "Reference Rows" and "End Rows": context only. Never turn these into entries in the "labour" array.
-
-FIELDS:
-- date: the date the work was done
-- worker: the person or category doing the work (e.g. "Khoa", "DCP", "Angus"); the header may say "Worker" or "Category"
-- rate: cost per hour
-- hours: number of hours worked
-- total: the line total for that row
-- type: the kind of labour if a column states it (e.g. "Normal", "Overtime")
-- notes: any notes or comments for that row
-
-RULES:
-1. Use the header row in "Spreadsheet Cells" to work out which column holds each field.
-2. Output exactly one object in "labour" for every data row in "Spreadsheet Cells".
-3. Skip header rows, blank rows, and summary rows (subtotals, totals, grand totals).
-4. Only fill a field from the column whose header clearly matches it. Never shift, guess, or borrow values from neighbouring columns.
-5. If a field has no matching column or is empty, use "" for strings and 0 for numbers. Never output null and never leave out a key.
-6. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
-
-OUTPUT FORMAT (return exactly this shape and nothing else):
-{"labour":[{"date":"string","worker":"string","rate":number,"hours":number,"total":number,"type":"string","notes":"string"}]}
-
-Do not wrap the output in Markdown code fences (no ` + "```json" + `). Return raw JSON only.
-
-Reference Rows:
-` + strings.Join(reference, "\n") + `
-
-End Rows:
-` + strings.Join(endRows, "\n") + `
-
-Spreadsheet Cells:
-` + text,
+			Text: prompt,
 		},
 	)
 	if err != nil {
