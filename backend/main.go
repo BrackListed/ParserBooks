@@ -1169,6 +1169,7 @@ func analyzeProjects(w http.ResponseWriter, r *http.Request) {
 	maxRow := sh.MaxRow //provided by xlsx, self explanatory states the max rows
 	maxCol := sh.MaxCol
 	var values []string //declare a dynamic array
+	var stringMessage string
 	for row := 0; row <= maxRow; row++ {
 		for col := 0; col <= maxCol; col++ {
 			cell, err := sh.Cell(row, col) //provided by xlsx, loop through the col before moving up the row, required to read cells
@@ -1194,48 +1195,67 @@ func analyzeProjects(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	var ai_response *genai.GenerateContentResponse
-	for ai_response, err = range chat.SendMessageStream(
+	prompt := fmt.Sprintf(`You are a data extraction assistant. Extract project details, contract metrics, actual costs, and profit figures from the provided coordinate-mapped spreadsheet text into a valid JSON object matching this strict schema:
+	{
+		"project": [
+			{
+				"project_name": "Unnamed Project",
+				"client": "Unnamed Client",
+				"address": "Unknown Address",
+				"start_date": "unknown",
+				"target_completion_date": "unknown",
+				"job_number": "unknown",
+				"contract_amount_ex_gst": 0,
+				"initial_variation": 0,
+				"gst": 0,
+				"total_contract_price": 0,
+				"materials_actual": 0,
+				"materials_and_labour_variation": 0,
+				"labour_subcon_charge": 0,
+				"total_cost_incurred_actual": 0,
+				"total_contract_price_ex_gst": 0,
+				"net_profit": 0,
+				"profit_margin": 0
+			}
+		]
+	}
+
+	Note: Extract values strictly corresponding to their labels such as "Contract Amount ex GST", "Variation Order", "Materials", "Labour / Subcon Charge", and "Net Profit". If a field is blank or missing, use the defaults shown above. Monetary and percentage fields must be JSON numbers, not quoted strings. Return only valid JSON matching this structure, with no markdown or backticks.
+
+	Structured spreadsheet text: 
+	%s`, strings.Join(values, "\n"))
+	ai_response, err := chat.SendMessage(
 		ctx,
 		genai.Part{
 			// Join the collected strings before concatenating because values is a []string.
-			Text: `You are a data extraction assistant. Extract project details, contract metrics, actual costs, and profit figures from the provided coordinate-mapped spreadsheet text into a valid JSON object matching this strict schema:
-			{
-	"project": [
-		{
-			"project_name": "string or Unnamed Project",
-			"client": "string or Unnamed Client",
-			"address": "string or Unknown Address",
-			"start_date": "string or unknown",
-			"target_completion_date": "string or unknown",
-			"job_number": "string or unknown",
-			"contract_amount_ex_gst": "number or 0",
-			"initial_variation": "number or 0",
-			"gst": "number or 0",
-			"total_contract_price": "number or 0",
-			"materials_actual": "number or 0",
-			"materials_and_labour_variation": "number or 0",
-			"labour_subcon_charge": "number or 0",
-			"total_cost_incurred_actual": "number or 0",
-			"total_contract_price_ex_gst": "number or 0",
-			"net_profit": "number or 0",
-			"profit_margin": "number or 0"
-		}
-	]
-}
-
-Note: Extract values strictly corresponding to their labels such as "Contract Amount ex GST", "Variation Order", "Materials", "Labour / Subcon Charge", and "Net Profit". If a field is blank or missing, use the default values specified in the schema. Return only valid JSON matching this schema. Avoid extra additions like backticks that may mess up conversion into a json object.
-
-Structured spreadsheet text:
-` + strings.Join(values, "\n"),
+			Text: prompt,
 		},
-	) {
-	}
+	)
 	if err != nil {
 		log.Println("Error soliciting response from Gemini in analyzeProjects: ", err.Error())
-		return
+		key := os.Getenv("AI_API_KEY")
+		client := openai.NewClient(
+			option.WithAPIKey(key),
+			option.WithBaseURL("https://api.groq.com/openai/v1/"),
+		)
+		resp, err := client.Chat.Completions.New(context.TODO(), openai.ChatCompletionNewParams{
+			Model:           "openai/gpt-oss-20b",
+			ReasoningEffort: openai.ReasoningEffortLow,
+			Messages: []openai.ChatCompletionMessageParamUnion{openai.ChatCompletionMessageParamUnion{
+				OfUser: &openai.ChatCompletionUserMessageParam{
+					Content: openai.ChatCompletionUserMessageParamContentUnion{
+						OfString: openai.String(prompt),
+					},
+				},
+			}},
+		})
+		if err != nil {
+			log.Println("Error querying OpenAI in materials.. No fallback left: ", err.Error())
+			return
+		}
+		stringMessage = resp.Choices[0].Message.Content
 	}
-	stringMessage := ai_response.Text()
+	stringMessage = ai_response.Text()
 	type ActualCosts struct {
 		Materials                   float64 `json:"materials_actual"`
 		MaterialsAndLabourVariation float64 `json:"materials_and_labour_variation"`
