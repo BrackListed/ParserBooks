@@ -324,7 +324,7 @@ func addLabour(w http.ResponseWriter, r *http.Request) {
 		Type     string  `json:"type"`
 		From     string  `json:"from_time"`
 		To       string  `json:"to_time"`
-		Hours    int     `json:"hours"`
+		Hours    float64 `json:"hours"`
 		Total    float64 `json:"total"`
 		Notes    string  `json:"notes"`
 	}

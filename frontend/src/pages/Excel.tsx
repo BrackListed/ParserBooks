@@ -891,7 +891,7 @@ export function Excel() {
 
   function sendLabour(projectId: string, labour: labourType[]){
     labour.map((item) => {
-      const date = item.date.replace("-", "/")
+      const date = item.date.replaceAll("-", "/")
       axios.post(`http://localhost:8080/add/labour/${projectId}`, {date: date, employee: item.worker, type: item.type, from_time: item.from, to_time: item.to, hours: item.hours, total: item.total, notes: item.notes})
     })
   }

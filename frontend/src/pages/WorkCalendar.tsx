@@ -65,7 +65,7 @@ export function WorkCalendar() {
       setWorkEntries(result.data)
     }
     fetchEntriesData()
-  }, [])
+  }, [addEntry])
   return (
     <div className="w-screen h-screen">
       <div className="w-full h-full inset-0 absolute -z-50">
