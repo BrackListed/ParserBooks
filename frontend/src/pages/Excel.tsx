@@ -143,7 +143,6 @@ export function Excel() {
   const [isVariationLabour, setIsVariationLabour] = useState(false)
   const [project, setProject] = useState<projectType | null>(null)
   const [materials, setMaterials] = useState<materialType[]>([])
-  const [countdown, setCountdown] = useState(0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const filteredMaterials = materials.filter((material) => material.description.toLowerCase().includes(search.toLowerCase()))
@@ -203,14 +202,6 @@ export function Excel() {
   const variation_labour_total = variationLabour.reduce((sum, entry) => {
     return sum + entry.total
   }, 0)
-  const cooldown = countdown > 0 ? (
-    <div className="flex w-full flex-col gap-1.5">
-      <div className="h-2 w-full rounded-full bg-neutral-800">
-        <div className="h-2 rounded-full bg-sky-500" style={{ width: `${(countdown / 60) * 100}%` }} />
-      </div>
-      <span className="text-sm text-neutral-300">All 15 requests have been exhausted. Wait {countdown}s</span>
-    </div>
-  ) : null
   return (
     <div className="relative w-screen min-h-screen">
       <div className="absolute inset-0 -z-50">
@@ -288,7 +279,6 @@ export function Excel() {
                       setProjectDetailsFile(file)
                       if (file) analyzeProjectFile(file)
                     }}
-                    status={cooldown}
                   />
                   <FileUploadCard
                     title="Materials"
@@ -319,12 +309,11 @@ export function Excel() {
                       </div>
                     }
                     status={
-                      materialsFile && materials.length === 0 ? (
+                      materialsFile && materials.length === 0 &&
                         <div className="flex items-center gap-2 text-sm text-neutral-300">
                           <Loader2 className="size-4 animate-spin text-sky-400" />
                           Loading Materials...
                         </div>
-                      ) : cooldown
                     }
                   />
                   <FileUploadCard
@@ -356,12 +345,11 @@ export function Excel() {
                       </div>
                     }
                     status={
-                      labourFile && labour.length === 0 ? (
+                      labourFile && labour.length === 0 &&
                         <div className="flex items-center gap-2 text-sm text-neutral-300">
                           <Loader2 className="size-4 animate-spin text-sky-400" />
                           Loading Labour...
                         </div>
-                      ) : cooldown
                     }
                   />
                 </div>
@@ -854,9 +842,6 @@ export function Excel() {
     setMaterials(result.data)
     console.log(result.data)
     setMaterialMarkup(result.data[0]?.markup)
-    setCountdown(60)
-    const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
-    setTimeout(() => clearInterval(timer), 60000)
   }
 
   async function analyzeLabourFile(labour: File, isVariation: boolean){
@@ -873,9 +858,6 @@ export function Excel() {
     setLabour(result.data)
     setLabourMarkup(result.data[0]?.markup)
     console.log(result.data)
-    setCountdown(60)
-    const timer = setInterval(() => setCountdown((c) => c - 1), 1000)
-    setTimeout(() => clearInterval(timer), 60000)
   }
 
   async function sendMaterials(projectId: string, materials: materialType[]){

@@ -1659,6 +1659,7 @@ func processLabour(text string, reference []string, endRows []string, isVariatio
 		5. If a field has no matching column or is empty, use "" for strings and 0 for numbers. Never output null and never leave out a key.
 		6. Numbers must be plain JSON numbers: no currency symbols, commas, or quotes.
 		7. "from" is from time, and "to" is to time. If these columns do not exist in the provided file, leave these values be.
+		8. if "type" is left completely alone, there's no column regarding it, fill it in automatically with "Normal"
 		OUTPUT FORMAT (return exactly this shape and nothing else):
 		{"labour":[
 				{
